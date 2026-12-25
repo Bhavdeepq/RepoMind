@@ -1,0 +1,48 @@
+name: Foundation
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g pnpm@11.25.0
+      - name: Web checks
+        working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm peers check
+          pnpm run typecheck
+          pnpm run lint
+          pnpm run test
+      - name: Initialize local-only secrets
+        shell: pwsh
+        run: ./scripts/Initialize.ps1
+      - name: Verify services and production build
+        run: |
+          docker compose --profile checks config -q
+          docker compose up -d --build --wait --wait-timeout 180
+          docker compose --profile checks build verify
+          docker compose --profile checks run --rm verify
+          docker compose --profile checks run --rm verify ruff check --no-cache .
+          python3 evaluation/verify.py
+          curl -fsS http://127.0.0.1:3000/api/v1/health/live
+          curl -fsS http://127.0.0.1:3000/ > /dev/null
+      - if: always()
+        run: docker compose --profile checks down --volumes
+  cpu-models:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install uv==0.14.0
+      - run: uv run --project services/inference --locked python services/inference/smoke.py

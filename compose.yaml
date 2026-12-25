@@ -1,0 +1,96 @@
+name: repomind
+x-db: &database
+  DATABASE_URL: postgresql+psycopg://repomind_app:${APP_PASSWORD:?Initialize .env}@db:5432/repomind
+x-broker: &broker
+  REDIS_BROKER_URL: redis://broker:6379/0
+services:
+  db:
+    image: postgres:17.12-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+    environment:
+      POSTGRES_DB: repomind
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Initialize .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "repomind"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  broker:
+    image: redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  vectors:
+    image: qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes: [vectors:/qdrant/storage]
+  graph:
+    image: neo4j:5.26.35-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
+    environment:
+      NEO4J_AUTH: neo4j/${GRAPH_PASSWORD:?Initialize .env}
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+    volumes: [graph:/data]
+  migrate:
+    build: ./apps/backend
+    environment:
+      <<: *database
+      MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@db:5432/repomind
+    depends_on:
+      db: {condition: service_healthy}
+    command: ["sh","-ec","python bootstrap.py && alembic upgrade head"]
+  api:
+    build: ./apps/backend
+    environment:
+      <<: *database
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
+      SESSION_KEY: ${SESSION_KEY:?Initialize .env}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request as u; u.urlopen('http://127.0.0.1:8000/internal/ready', timeout=4)"]
+      interval: 5s
+      timeout: 6s
+      retries: 20
+  worker:
+    build: ./apps/backend
+    environment: *broker
+    command: ["celery","-A","repomind.jobs.celery:app","worker","-c","1","-l","INFO"]
+    depends_on:
+      broker: {condition: service_healthy}
+  web:
+    build: ./apps/web
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/api/v1/health/live').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  verify:
+    profiles: [checks]
+    build:
+      context: ./apps/backend
+      target: test
+    environment:
+      <<: [*database, *broker]
+      GRAPH_PASSWORD: ${GRAPH_PASSWORD}
+    depends_on:
+      api: {condition: service_healthy}
+      worker: {condition: service_started}
+      vectors: {condition: service_started}
+      graph: {condition: service_started}
+    command: ["sh","-ec","python -m pytest -q -p no:cacheprovider && python verify_services.py"]
+volumes:
+  pgdata:
+  redisdata:
+  vectors:
+  graph:

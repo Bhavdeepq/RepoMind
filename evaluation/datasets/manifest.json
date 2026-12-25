@@ -1,0 +1,98 @@
+{
+  "version": "pilot-01",
+  "repositories": [
+    {
+      "repository": "pallets/click",
+      "id": 19103692,
+      "license": "BSD-3-Clause",
+      "head": "433aba86a63681012bf7173a8881d3aca0ecc9e8",
+      "base": "656c391b60c93f2cb052967f7e9c66a8d678900d",
+      "lang": "Python",
+      "split": "dev"
+    },
+    {
+      "repository": "httpie/cli",
+      "id": 3544424,
+      "license": "BSD-3-Clause",
+      "head": "5b604c37c6c67e18e7c3e9aee6c88a8c22b98345",
+      "base": "2843b874c60bda30e7393f0500353b6fe8451542",
+      "lang": "Python",
+      "split": "test"
+    },
+    {
+      "repository": "sindresorhus/ky",
+      "id": 147375544,
+      "license": "MIT",
+      "head": "1feef4d0774c3704a5bf1e36f3c9f4e10367b72a",
+      "base": "253f2974a1c8e61f885a62206471e4e3972518b5",
+      "lang": "TypeScript",
+      "split": "dev"
+    },
+    {
+      "repository": "privatenumber/tsx",
+      "id": 470318046,
+      "license": "MIT",
+      "head": "1cf040bd70669f726953ca2029d376b1756e8906",
+      "base": "2b35c0be6bcbd1585a6ba99b8a0a65b12dae91ac",
+      "lang": "TypeScript",
+      "split": "test"
+    },
+    {
+      "repository": "axios/axios",
+      "id": 23088740,
+      "license": "MIT",
+      "head": "c044b62edc4eca49a19928a12cd480d706054e9f",
+      "base": "18688132587885a6e376057b1cf7daaffdeae9d0",
+      "lang": "JavaScript",
+      "split": "dev"
+    },
+    {
+      "repository": "eslint/eslint",
+      "id": 11061773,
+      "license": "MIT",
+      "head": "5290c35d52d94dc10106ee2e987ffc35a2181e1c",
+      "base": "84cec0334ce68939e00dd906403cbfab50206c11",
+      "lang": "JavaScript",
+      "split": "test"
+    }
+  ],
+  "verifiedFiles": {
+    "pallets/click": [
+      {
+        "path": "src/click/core.py",
+        "revision": "head",
+        "sha256": "90b450ee5a7a2ce87ac69fb7edef9d66eb931483c5e0dc7e0e857665305e58b9"
+      },
+      {
+        "path": "src/click/decorators.py",
+        "revision": "head",
+        "sha256": "f4d01d31413df715c3573d4879ab82fd280ef048fc4ffdacf093c6c506ee6965"
+      },
+      {
+        "path": "src/click/testing.py",
+        "revision": "head",
+        "sha256": "5f4d068032b8258d3485d47a6f9e62f2f73d3df50446df3865ac2ec56e4b8b68"
+      },
+      {
+        "path": "tests/test_testing.py",
+        "revision": "head",
+        "sha256": "3ba26ed438ca05ae3921e9a926d918d26b43b65eb6a46774522f31f205abfd42"
+      },
+      {
+        "path": "src/click/exceptions.py",
+        "revision": "head",
+        "sha256": "1ef498df81b86ae8ff6d8451f3e4fc094f09c2aff5f8e72c454e1ecdfa337849"
+      },
+      {
+        "path": "pyproject.toml",
+        "revision": "head",
+        "sha256": "6b5e8d45697001de4b088367edf4c0806d0ebee2eefe2cac0b2b6c9e44d7d938"
+      },
+      {
+        "path": "pyproject.toml",
+        "revision": "base",
+        "sha256": "28a3fbc2c4daa98084433780790c2b0223eb95593036c0a41784eaefa5370a30"
+      }
+    ]
+  }
+}

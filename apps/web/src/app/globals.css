@@ -1,0 +1,379 @@
+@import "tailwindcss";
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #101113;
+  font-family: Arial, Helvetica, sans-serif;
+}
+.surface {
+  --bg: #101113;
+  --fg: #f6f5f1;
+  --muted: #adaeb5;
+  --border: #ffffff24;
+  --accent: #ff7646;
+  --panel: #1b1c20;
+  background: var(--bg);
+  color: var(--fg);
+  min-height: 100svh;
+  color-scheme: dark;
+}
+.light {
+  --bg: #faf9f6;
+  --fg: #18191b;
+  --muted: #51535b;
+  --border: #11111126;
+  --accent: #c24115;
+  --panel: white;
+  color-scheme: light;
+}
+.wrap {
+  width: min(1160px, 88%);
+  margin-inline: auto;
+}
+header {
+  border-bottom: 1px solid var(--border);
+}
+nav,
+.logo,
+.outline,
+.theme,
+.actions,
+.primary,
+.textbutton,
+.eyebrow,
+.status > div,
+.status span,
+.status button,
+.dashboard li {
+  display: flex;
+  align-items: center;
+}
+nav {
+  height: 82px;
+  gap: 32px;
+  font-size: 14px;
+}
+.logo {
+  margin-right: auto;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 22px;
+  letter-spacing: -0.9px;
+}
+.logo svg,
+h1 span,
+.eyebrow {
+  color: var(--accent);
+}
+button,
+a,
+select {
+  cursor: pointer;
+  transition:
+    color 0.18s,
+    background 0.18s;
+}
+button:focus-visible,
+a:focus-visible,
+select:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 5px;
+}
+.navlink,
+.theme,
+.textbutton {
+  color: var(--muted);
+}
+.navlink:hover,
+.theme:hover,
+.textbutton:hover,
+.status button:hover {
+  color: var(--fg);
+}
+.theme {
+  padding: 9px;
+  margin-left: 6px;
+}
+.outline {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 16px;
+  gap: 10px;
+  margin-left: -16px;
+}
+.outline:hover {
+  background: var(--panel);
+}
+.hero {
+  display: grid;
+  grid-template-columns: 1.09fr 1fr;
+  align-items: center;
+  min-height: clamp(530px, 70svh, 762px);
+  padding-block: 50px;
+}
+.intro {
+  z-index: 1;
+}
+.eyebrow {
+  font:
+    600 12px/1.5 ui-monospace,
+    Consolas,
+    monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  gap: 12px;
+}
+.dash {
+  height: 2px;
+  width: 28px;
+  background: currentColor;
+}
+h1 {
+  font-size: clamp(48px, 5.75vw, 82px);
+  font-weight: 600;
+  letter-spacing: -0.067em;
+  line-height: 1.025;
+  margin: 25px 0;
+}
+p {
+  color: var(--muted);
+  line-height: 1.65;
+  font-size: 18px;
+  max-width: 465px;
+  text-wrap: pretty;
+}
+.actions {
+  margin-top: 34px;
+  gap: 28px;
+  flex-wrap: wrap;
+}
+.primary,
+.textbutton {
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.primary {
+  background: #ff794a;
+  color: #160c07;
+  width: fit-content;
+  padding: 15px 22px;
+  border-radius: 9px;
+}
+.primary:hover {
+  background: #ff966d;
+}
+.textbutton {
+  color: var(--fg);
+}
+.textbutton:hover {
+  color: var(--accent);
+}
+.illustration {
+  position: relative;
+  isolation: isolate;
+}
+.illustration:before {
+  content: "";
+  position: absolute;
+  inset: -7% -5%;
+  background: radial-gradient(circle, currentColor 0.75px, transparent 1px) 0
+    0/18px 18px;
+  mask-image: radial-gradient(ellipse, black 5%, transparent 76%);
+  opacity: 0.32;
+  z-index: -1;
+}
+.stack {
+  width: 100%;
+  overflow: visible;
+}
+.status {
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 36px 0 52px;
+}
+.status > div {
+  gap: 17px;
+  padding-left: 14%;
+  border-left: 1px solid var(--border);
+}
+.status > div:first-child {
+  padding: 0;
+  border: none;
+}
+.status > div > svg {
+  color: var(--muted);
+  width: 23px;
+  stroke-width: 1.6;
+}
+.status h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.status span,
+.status button {
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.status i {
+  height: 7px;
+  width: 7px;
+  border-radius: 100%;
+  background: var(--muted);
+}
+.status i.ok {
+  background: #5dcb91;
+}
+.status i.warn {
+  background: var(--accent);
+}
+dialog {
+  margin: auto;
+  border: 1px solid var(--border);
+  padding: 36px;
+  width: min(90%, 520px);
+  border-radius: 18px;
+  background: var(--panel);
+  color: var(--fg);
+}
+dialog::backdrop {
+  background: #050507aa;
+  backdrop-filter: blur(5px);
+}
+.close {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  padding: 6px;
+}
+dialog h2 {
+  font-size: 30px;
+  letter-spacing: -0.04em;
+  font-weight: bold;
+  margin: 16px 0;
+}
+dialog p,
+dialog li {
+  font-size: 16px;
+  line-height: 1.6;
+}
+dialog ol {
+  list-style: decimal;
+  padding-left: 20px;
+  margin: 20px 0;
+}
+dialog li {
+  margin: 12px 0;
+}
+code {
+  overflow-wrap: anywhere;
+  font-size: 0.9em;
+  color: var(--accent);
+}
+.dashboard {
+  padding-block: 70px;
+}
+.dashboard h1 {
+  font-size: clamp(36px, 5vw, 60px);
+  overflow-wrap: anywhere;
+}
+.dashboard p {
+  margin-bottom: 30px;
+}
+.dashboard li {
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  padding: 18px 0;
+  overflow-wrap: anywhere;
+}
+.dashboard select,
+.dashboard button {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  margin: 12px;
+  background: var(--panel);
+}
+@media (max-width: 920px) {
+  .wrap {
+    width: 90%;
+  }
+  .hero {
+    grid-template-columns: 1.2fr 1fr;
+  }
+  .status > div {
+    padding-left: 9%;
+    gap: 10px;
+  }
+  .actions {
+    gap: 18px;
+  }
+  p {
+    font-size: 16px;
+  }
+}
+@media (max-width: 740px) {
+  nav {
+    height: 68px;
+    gap: 15px;
+  }
+  .navlink {
+    display: none;
+  }
+  .logo {
+    font-size: 19px;
+  }
+  .theme {
+    margin: 0;
+  }
+  .outline {
+    margin: 0;
+    padding: 8px 11px;
+    font-size: 13px;
+  }
+  .hero {
+    grid-template-columns: 1fr;
+    padding: 50px 0 24px;
+    gap: 24px;
+  }
+  .illustration {
+    width: min(100%, 390px);
+    margin: auto;
+  }
+  h1 {
+    font-size: clamp(39px, 11.6vw, 65px);
+  }
+  .actions {
+    margin-top: 24px;
+  }
+  .primary {
+    padding: 13px 15px;
+  }
+  .primary,
+  .textbutton {
+    font-size: 14px;
+  }
+  .status {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .status > div {
+    padding: 0;
+    border: 0;
+    gap: 18px;
+  }
+  dialog {
+    padding: 26px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
