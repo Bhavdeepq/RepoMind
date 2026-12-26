@@ -2,7 +2,7 @@
 
 **Phase 3 local retrieval and workflows · Phase 4 development evaluation and metrics**
 
-The consolidated Phase 3 includes retrieval, graph and version work, and generation. See the [local assistant guide](../README.md#offline-assistant-and-evaluation). Current checks include 47 backend tests, nine UI tests, a production build, local model execution and a [40-case lexical evaluation](../evaluation/suite-results.json). Live OAuth and Docker are deferred. The GitHub repository tracks code and reports only.
+The consolidated Phase 3 includes retrieval, graph and version work, and generation. See the [local assistant guide](../README.md#offline-assistant-and-evaluation). Current checks include 48 backend tests, nine UI tests, a production build, local model execution and a [40-case lexical evaluation](../evaluation/suite-results.json). Live OAuth and Docker are deferred. The GitHub repository tracks code and reports only.
 
 Migration 004 stores full-revision vectors and request metrics under the same row-level access rules as the source. All 14,872 development chunks have vectors. The local workflow routes tasks, expands two-hop file imports, selects evidence, checks source integrity and falls back when models are unavailable. The [comparison report](../evaluation/comparison.json) covers 102 local requests. Keyword search performed best on these development cases.
 
@@ -47,7 +47,7 @@ Switching between Click's base and head reused 154 of 168 parses in each directi
 
 1. **Full Compose runtime.** Docker Engine and WSL are absent here. Run the [container checks](../README.md#2-linux-container-stack) on a Linux-capable host to verify container build, service DNS, startup ordering, Redis delivery and the Linux worker. The GitHub Actions workflow has not run remotely. No machine-wide software was installed.
 2. **GitHub App.** At the user's request, leave live OAuth and controlled private-repository verification pending. Use the [live checklist](../README.md#3-github-app-configuration) before enabling private imports. Do not put credentials in chat.
-3. **Evaluation review.** Reference annotations have one author and need independent review before use as final judgments. The remaining 80 questions are planned for later phases. The top five lexical results covered all required evidence groups in 14 of 36 answerable cases.
+3. **Evaluation review.** Reference annotations have one author and need independent review before use as final judgments. The remaining 80 questions are planned for later phases. The top five lexical results covered all required evidence groups in 17 of 36 answerable cases.
 4. **Workspace access.** Simulated sessions verified owner isolation and CSRF enforcement. The workspace accepts public repositories only. Live authorization and private imports stay deferred.
 
 ## Resume

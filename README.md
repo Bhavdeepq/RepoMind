@@ -40,7 +40,7 @@ Opt-in history uses PostgreSQL migration 006. The history endpoint at `/api/v1/p
 
 ### Full annotated development run
 
-Run `.\apps\backend\.venv\Scripts\python.exe .\evaluation\suite.py` after indexing both manifest revisions of Click and Ky. The [40-case report](evaluation/suite-results.json) measures lexical top-five overlap per requested revision. On the same 36 answerable development cases, top-five coverage of at least one evidence group rose from 16 to 20. Full coverage rose from 10 to 14. Multiword searches account for inflections, code identifiers and whether the question asks about tests. Single-token lookups retain literal ranking. All four negative controls returned candidates. The negative count describes retrieval behavior only. Answer correctness and independent held-out review remain unmeasured.
+Run `.\apps\backend\.venv\Scripts\python.exe .\evaluation\suite.py` after indexing both manifest revisions of Click and Ky. The [40-case report](evaluation/suite-results.json) measures lexical top-five overlap per requested revision. On the same 36 answerable development cases, top-five coverage of at least one evidence group rose from 20 to 27. Full coverage rose from 14 to 17. Multiword searches reward distinct matching terms, qualified names and inflected method names. A common function name alone no longer overrides the rest of the question. Single-token lookups retain literal ranking. All four negative controls returned candidates. The negative count describes retrieval behavior only. Answer correctness and independent held-out review remain unmeasured.
 
 ### Trace, resume and review
 

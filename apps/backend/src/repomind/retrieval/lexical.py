@@ -80,7 +80,10 @@ def search(db, job, request):
         for w in re.findall(r"\w+", request.query)
         if "_" in w or re.search(r"[a-z][A-Z]", w)
     }
-    expanded = words if literal else {v for word in words for v in variants(word)}
+    forms = {word: set(variants(word)) for word in words}
+    expanded = words if literal else set().union(*forms.values())
+    qualified = re.findall(r"\w+(?:\.\w+)+", request.query.casefold())
+    verbs = {v for w in words if w.endswith(("ed", "ing")) for v in forms[w] if v != w}
     if literal:
         code.clear()
     normalization = 0.75 if literal else 0.35
@@ -148,8 +151,20 @@ def search(db, job, request):
         )
         if not literal:
             score *= file_weight(cite["path"], wants_tests)
+            # Reward distinct concepts instead of many repetitions of one term.
+            coverage = sum(not group.isdisjoint(matches) for group in forms.values())
+            score *= 1 + 0.28 * coverage
+            symbol = cite["symbol"].casefold()
             if set(terms(cite["symbol"])) & expanded:
                 score *= 1.35
+            if symbol.rsplit(".", 1)[-1] in verbs:
+                score *= 4
+            if any(q in cite["snippet"].casefold() for q in qualified):
+                score *= 2
+            # A single common function name shouldn't outrank the whole question.
+            if exact == 1 and symbol not in code and symbol not in qualified:
+                score *= 1.35
+                exact = 0
         declaration = cite["path"].endswith((".d.ts", ".d.cts", ".d.mts", ".pyi"))
         return exact, cite["path"].casefold() in identifiers, exact and not declaration, score
 
