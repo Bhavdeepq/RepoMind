@@ -1,6 +1,6 @@
 # RepoMind
 
-A read-only codebase intelligence platform in development. **Phase 1** provides Next.js, FastAPI, GitHub App OAuth and personal workspaces backed by PostgreSQL. **Phase 2** adds a local [public repository explorer](http://127.0.0.1:3000/explore) with commit snapshots, file filtering, symbols, imports and line links. Private source imports, semantic search and generated answers remain pending.
+RepoMind is a read-only codebase explorer built with Next.js, FastAPI, PostgreSQL and Tree-sitter. Index a public GitHub repository at a specific commit, search symbols and keywords with BM25, and jump to the original source lines. Private source imports, semantic search and generated answers remain in development.
 
 [Blueprint](BLUEPRINT.md) · [Verification record](docs/project-state.md) · [Decisions](docs/decisions/001-foundation.md) · [Evaluation rubric](evaluation/rubric.md)
 
