@@ -30,6 +30,33 @@ def terms(value):
                     yield part.casefold()
 
 
+def variants(word):
+    # Keep the literal token, including identifiers that happen to end in -s.
+    yield word
+    for suffix in ("ing", "ed", "es", "s"):
+        if word.endswith(suffix) and len(word) >= len(suffix) + 3:
+            stem = word[: -len(suffix)]
+            yield stem
+            if suffix in ("ed", "ing"):
+                yield stem + "e"
+            if stem.endswith("i"):
+                yield stem[:-1] + "y"
+
+
+def file_weight(path, wants_tests):
+    parts = path.casefold().split("/")
+    leaf = parts[-1]
+    if set(parts) & {"test", "tests", "spec", "__tests__"} or re.search(
+        r"(^test_|[._](test|spec)\.)", leaf
+    ):
+        return 1.15 if wants_tests else 0.38
+    if set(parts) & {"docs", "examples", "benchmarks", "dist"} or leaf.endswith(
+        (".md", ".rst", ".d.ts", ".d.cts", ".d.mts", ".pyi")
+    ):
+        return 0.42
+    return 1.0
+
+
 def search(db, job, request):
     run = db.execute(
         text("SELECT repository,sha FROM public_runs WHERE id=:job AND state='ready' FOR SHARE"),
@@ -38,10 +65,25 @@ def search(db, job, request):
     if not run:
         raise HTTPException(404, "No published revision.")
     words = set(terms(request.query)) - set(
-        "a an is the in where what how do does to of for this are defined".split()
+        "a an is the in where what how do does to of for this are defined "
+        "which who why when and or if on with its it by from into then that as be".split()
     )
+    # Bare and qualified symbol lookups need literal BM25, even in test files.
+    literal = len(request.query.split()) == 1
+    if literal:
+        words = set(terms(request.query))
     if not words:
         return {"results": []}
+    wants_tests = bool(words & {"test", "tests", "assertions", "spec"})
+    code = {
+        w.casefold()
+        for w in re.findall(r"\w+", request.query)
+        if "_" in w or re.search(r"[a-z][A-Z]", w)
+    }
+    expanded = words if literal else {v for word in words for v in variants(word)}
+    if literal:
+        code.clear()
+    normalization = 0.75 if literal else 0.35
     vectors = nearest(db, job, request.query) if request.mode != "lexical" else None
     if vectors is None and request.mode == "dense":
         raise HTTPException(409, "Build the vector index for this revision first.")
@@ -67,7 +109,7 @@ def search(db, job, request):
             size = sum(tokens.values())
             length += size
             count += 1
-            matches = {w: tokens[w] for w in words if w in tokens}
+            matches = {w: tokens[w] for w in expanded if w in tokens}
             if not matches and count - 1 not in (vectors or {}):
                 continue
             freq.update(matches.keys())
@@ -100,9 +142,14 @@ def search(db, job, request):
             math.log(1 + (count - freq[w] + 0.5) / (freq[w] + 0.5))
             * tf
             * 2.2
-            / (tf + 1.2 * (0.25 + 0.75 * size * count / max(length, 1)))
+            / (tf + 1.2 * (1 - normalization + normalization * size * count / max(length, 1)))
+            * (2.5 if w in code else 1 if w in words else 0.75)
             for w, tf in matches.items()
         )
+        if not literal:
+            score *= file_weight(cite["path"], wants_tests)
+            if set(terms(cite["symbol"])) & expanded:
+                score *= 1.35
         declaration = cite["path"].endswith((".d.ts", ".d.cts", ".d.mts", ".pyi"))
         return exact, cite["path"].casefold() in identifiers, exact and not declaration, score
 

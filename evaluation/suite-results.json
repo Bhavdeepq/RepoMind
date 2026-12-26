@@ -2,8 +2,8 @@
   "summary": {
     "questions": 40,
     "answerable": 36,
-    "anyGroup": 16,
-    "allGroups": 10,
+    "anyGroup": 20,
+    "allGroups": 14,
     "negativeControls": 4,
     "negativesReturningCandidates": 4
   },
@@ -11,7 +11,7 @@
     {
       "id": "click-01",
       "required": 1,
-      "covered": 0,
+      "covered": 1,
       "candidates": 5
     },
     {
@@ -47,7 +47,7 @@
     {
       "id": "click-07",
       "required": 3,
-      "covered": 1,
+      "covered": 2,
       "candidates": 5
     },
     {
@@ -83,13 +83,13 @@
     {
       "id": "click-13",
       "required": 2,
-      "covered": 0,
+      "covered": 1,
       "candidates": 5
     },
     {
       "id": "click-14",
       "required": 2,
-      "covered": 0,
+      "covered": 2,
       "candidates": 10
     },
     {
@@ -161,7 +161,7 @@
     {
       "id": "ky-06",
       "required": 1,
-      "covered": 0,
+      "covered": 1,
       "candidates": 5
     },
     {
@@ -203,7 +203,7 @@
     {
       "id": "ky-13",
       "required": 2,
-      "covered": 1,
+      "covered": 2,
       "candidates": 5
     },
     {
