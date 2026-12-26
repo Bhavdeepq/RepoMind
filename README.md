@@ -26,11 +26,27 @@ Auto mode selects a task by intent. The assistant combines lexical and hybrid ca
 
 GET `/api/v1/public/indexes/{job}/metrics` or the workspace equivalent reports revision-specific request counts, p95 latency, output tokens, fallbacks and indexed vectors. The usage table excludes prompts and source. Zero API spend refers to local inference and excludes hardware and electricity. Metrics and embeddings cascade on revision deletion.
 
+### Saved history and bounded investigations
+
+Turn on **Save answers in local database** in the explorer to store a question and its verified response for the selected revision. Use **Resume saved answer** after restarting the app. **Clear saved history** removes those answers. The shared public index shares this history with users of this device. The workspace index requires the existing authenticated session and is isolated by row-level security. Deleting the indexed revision also deletes its history.
+
+Questions joined with “and then”, “and also” or “as well as” are split into up to three scoped investigations. The coordinator dispatches implementation, semantic and test specialists through a three-thread pool. Each uses its own scoped transaction. The coordinator reserves evidence from each specialist before the model ranks passages, then runs the source and draft checks. The specialists use deterministic retrieval tools. They share a single local generation worker.
+
+### Backup inference
+
+The default route runs entirely locally. To use an optional OpenAI-compatible backup, set `REPOMIND_BACKUP_URL` to a loopback HTTP chat completions endpoint and `REPOMIND_BACKUP_MODEL` in the API environment. Remote HTTPS requires an exact `REPOMIND_BACKUP_HOST`, a server-side `REPOMIND_BACKUP_KEY` and explicit `allow_external: true` on that individual API request. The browser does not request external access. A permitted backup receives the question and up to three source snippets. Redirects and environment proxies are disabled. Backup prices are untracked. If both routes fail the service returns a source excerpt.
+
+Opt-in history uses PostgreSQL migration 006. The history endpoint at `/api/v1/public/indexes/{job}/history` supports GET for the latest 30 answers and DELETE for the full revision history. Turning saving off stops future saves and clears the tab cache. Use **Clear saved history** to delete database rows. Public history is shared, including deletion rights. Only save non-sensitive material there.
+
+### Full annotated development run
+
+Run `.\apps\backend\.venv\Scripts\python.exe .\evaluation\suite.py` after indexing both manifest revisions of Click and Ky. The [40-case report](evaluation/suite-results.json) measures lexical top-five overlap per requested revision. Of 36 answerable cases, 16 matched at least one evidence group and 10 matched all groups. All four negative controls returned candidates. The negative count describes retrieval behavior only. Answer correctness and independent held-out review remain unmeasured.
+
 ### Trace, resume and review
 
 Choose **Trace symbol calls** and enter `Axios.request`. Migration 005 stores the static graph in PostgreSQL when a revision is first queried. Named imports, direct local calls and selected `this` and `self` references can resolve. The graph omits ambiguous bindings and does not establish runtime dispatch. Repeated names such as `fetch` can identify hundreds of locations. Add a frame such as `lib/core/Axios.js:75 Axios.request` to narrow a result.
 
-**Keep last 6 answers in this tab** is off by default. When enabled, the tab retains questions, responses and cited snippets in session storage for that revision across reloads. Disable it to clear that history. Keep this off on shared devices. **Save draft and sources** exports plain text for manual review.
+**Save answers in local database** is off by default. When enabled, the app stores questions, responses and cited snippets locally. Use the clear control to remove saved answers. Keep this off on shared devices. **Save draft and sources** exports plain text for manual review.
 
 The local workflow selects a task, retrieves candidates, follows call and import links, checks source integrity and screens up to four prose claims against three excerpts with a pinned DeBERTa NLI model. The screen can miss incorrect statements, especially about code. It withholds strong contradictions and checks fenced Python tests for syntax. When inference is unavailable, an extractive fallback returns source. All inference runs locally.
 

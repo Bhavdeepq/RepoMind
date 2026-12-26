@@ -36,6 +36,7 @@ function mount(
   personal?: { login: string; csrfToken: string },
 ) {
   const request = vi.fn(async (url: string, options: RequestInit) => {
+    if (url.endsWith("/history")) return Response.json([]);
     if (url.endsWith("/ask"))
       return new Response(
         "event: progress\ndata: {}\n\nevent: answer\ndata: " +
@@ -130,7 +131,7 @@ test("opt-in answers resume only in the selected revision and can be cleared", a
   mount([job]);
   await screen.findByTitle("function · hello");
   document.querySelector("dialog")!.setAttribute("open", "");
-  fireEvent.click(screen.getByLabelText(/Keep last 6/));
+  fireEvent.click(screen.getByLabelText(/Save answers in local database/));
   fireEvent.change(screen.getByLabelText("Task"), {
     target: { value: "auto" },
   });
@@ -151,7 +152,7 @@ test("opt-in answers resume only in the selected revision and can be cleared", a
     target: { value: "0" },
   });
   expect(screen.getByText("Matched source")).toBeTruthy();
-  fireEvent.click(screen.getByLabelText(/Keep last 6/));
+  fireEvent.click(screen.getByLabelText(/Save answers in local database/));
   expect(sessionStorage.length).toBe(0);
 });
 

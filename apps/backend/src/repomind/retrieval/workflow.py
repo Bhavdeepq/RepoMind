@@ -17,6 +17,12 @@ ROUTES = (
 )
 
 
+def decompose(query):
+    """Produce at most three distinct retrieval questions."""
+    pieces = re.split(r"\s+(?:and then|and also|as well as)\s+", query, flags=re.I)
+    return list(dict.fromkeys(p.strip() for p in pieces if p.strip()))[:3]
+
+
 def plan(query, mode):
     if mode != "auto":
         return mode
@@ -61,7 +67,7 @@ def review(engine, owner, job, task, result):
                     valid = (excerpt + "\n").startswith(ref["snippet"])
                 if not valid:
                     return False
-    if result.get("outputTokens"):
+    if result.get("outputTokens") or (result.get("provider") == "backup" and task != "explain"):
         try:
             result["assessment"] = assess(result)
         except Exception:
@@ -83,6 +89,7 @@ def review(engine, owner, job, task, result):
                     break
     result["steps"] = [
         "plan",
+        *[i["role"] for i in result.get("investigators", [])],
         "retrieve",
         "trace" if result.get("edges") else "select",
         result.get("provider", "direct"),

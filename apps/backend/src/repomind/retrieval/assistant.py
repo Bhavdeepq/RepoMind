@@ -15,14 +15,19 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from repomind.ingest.index import local_db
+from repomind.retrieval.agents import coordinate
 from repomind.retrieval.lexical import Search, search
 from repomind.retrieval.local import infer
+from repomind.retrieval.providers import generate
 from repomind.retrieval.symbols import evidence
+from repomind.retrieval.workflow import decompose
 
 
 class Question(BaseModel):
     query: str = Field(min_length=1, max_length=384, pattern=r"\S")
     previous: str = Field(default="", max_length=120)
+    save: bool = False
+    allow_external: bool = False
     mode: Literal["auto", "explain", "debug", "docs", "tests", "impact", "calls", "compare"] = (
         "explain"
     )
@@ -219,27 +224,26 @@ def prepare(engine, owner, job, q):
         # Reserve a slot for a second-hop link when one exists.
         second = next((e for e in edges if e["hops"] == 2), None)
         links = edges[:2] + ([second] if second and second not in edges[:2] else edges[2:3])
-        candidates = hits[:6]
-        if retrieval.get("method") == "lexical":
-            extra = search(db, job, Search(query=query, topK=6, mode="hybrid"))
-            novel = [h for h in extra["results"] if h not in candidates]
-            if novel:
-                candidates = candidates[:4] + novel[:2]
+    candidates, investigators = coordinate(
+        engine, owner, job, decompose(query) or [query], q.mode, hits
+    )
+    if candidates:
         candidates += calls[:2] + links[: max(1, 3 - len(calls))]
         docs = [f"{h['path']} L{h['start']} {h['symbol']} {h['snippet']}" for h in candidates]
         return {
             "results": candidates,
+            "investigators": investigators,
             "retrieval": retrieval["method"],
             "edges": calls + edges,
             "route": "BM25 + imports + Qwen embeddings + BGE + Qwen Coder",
-        }, dict(query=query, docs=docs, mode=q.mode, anchor=anchor)
+        }, dict(query=query, docs=docs, mode=q.mode, anchor=anchor, allow_external=q.allow_external)
 
 
 def complete(data, payload):
     if payload is None:
         return data
     try:
-        reply = infer(payload)
+        provider, reply = generate(infer, payload, len(data["results"]))
         order = reply.pop("order")
         if not order or any(type(i) is not int or not 0 <= i < len(data["results"]) for i in order):
             raise ValueError
@@ -253,7 +257,9 @@ def complete(data, payload):
             data["route"] = "Source excerpt · BM25 + Qwen + BGE"
         elif reply.get("truncated"):
             reply["draft"] += "\n[Draft cut off at the local token limit.]"
-        return {**data, **reply, "results": chosen, "provider": "local-models"}
+        if provider == "backup":
+            data["route"] = "backup completion"
+        return {**data, **reply, "results": chosen, "provider": provider}
     except (OSError, ValueError, RuntimeError, KeyError):
         return {
             **data,

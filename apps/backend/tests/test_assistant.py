@@ -9,6 +9,16 @@ def test_graph_resolves_relative_imports_only():
     assert assistant.resolve("lib/main.ts", "import x from 'external'", paths) is None
 
 
+def test_investigators_are_bounded():
+    from repomind.retrieval.workflow import decompose
+
+    assert decompose("first and then second and also third and then fourth") == [
+        "first",
+        "second",
+        "third",
+    ]
+
+
 def test_two_hops_and_cycle():
     edges = [{"path": p, "target": t} for p, t in [("b", "a"), ("c", "b"), ("a", "c"), ("d", "c")]]
     walked = assistant.traverse(edges, "a")

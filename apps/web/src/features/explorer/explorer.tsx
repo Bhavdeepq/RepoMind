@@ -403,6 +403,7 @@ function Workspace({
         generated: number;
         vectors: number;
         fallbacks: number;
+        backups: number;
       }>(root + "/" + run.id + "/metrics"),
     refetchInterval: 30000,
   });
@@ -422,6 +423,34 @@ function Workspace({
     history.at(-1)?.question.slice(0, 120) ?? "",
   );
   const [phase, stage] = useState("");
+  const durable = useQuery({
+    queryKey: ["history", root, run.id],
+    queryFn: () =>
+      read<{ question: string; task: string; response: Reply }[]>(
+        root + "/" + run.id + "/history",
+      ),
+    enabled: retain,
+    staleTime: 0,
+  });
+  const clearHistory = useMutation({
+    mutationFn: async () => {
+      const r = await fetch("/api/v1" + root + "/" + run.id + "/history", {
+        method: "DELETE",
+        headers: {
+          "X-RepoMind-Local": "1",
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        },
+      });
+      if (!r.ok) throw new Error("Unable to clear history");
+    },
+    onSuccess: () => {
+      durable.refetch();
+      save([]);
+      restore(null);
+      sessionStorage.removeItem(historyKey);
+    },
+  });
+
   const [follow, continueThread] = useState(false);
   const lookup = useMutation({
     mutationFn: async (query: string) => {
@@ -443,6 +472,7 @@ function Workspace({
                   query,
                   mode,
                   previous: follow ? previous : "",
+                  save: retain,
                   base: mode === "compare" ? versions[0]?.id : undefined,
                 },
           ),
@@ -463,6 +493,7 @@ function Workspace({
           keep(false);
         }
       }
+      if (retain) durable.refetch();
       remember(query.slice(0, 120));
       return answer;
     },
@@ -522,7 +553,9 @@ function Workspace({
               <span>p95 {stats.data.p95} ms</span>
               <span>{stats.data.generated} output tokens</span>
               <span>{stats.data.fallbacks} fallbacks</span>
-              <span>$0 API spend</span>
+              <span>
+                {stats.data.backups ? "Backup costs unpriced" : "$0 API spend"}
+              </span>
             </section>
           )}
           <select
@@ -573,8 +606,38 @@ function Workspace({
                   }
                 }}
               />{" "}
-              Keep last 6 answers in this tab
+              Save answers in local database
+              {root.startsWith("/public") ? " (shared on this device)" : ""}
             </label>
+            {retain && (
+              <button type="button" onClick={() => clearHistory.mutate()}>
+                Clear saved history
+              </button>
+            )}
+            {retain && !!durable.data?.length && (
+              <select
+                aria-label="Resume saved answer"
+                value=""
+                onChange={(e) => {
+                  const t = durable.data?.[Number(e.target.value)];
+                  if (t) {
+                    restore(t.response);
+                    chooseMode(t.task);
+                    remember(t.question.slice(0, 120));
+                    continueThread(true);
+                  }
+                }}
+              >
+                <option value="" disabled>
+                  Resume saved answer
+                </option>
+                {durable.data.map((t, i) => (
+                  <option key={i} value={i}>
+                    {t.question.slice(0, 64)}
+                  </option>
+                ))}
+              </select>
+            )}
             {!!history.length && (
               <select
                 aria-label="Resume question"
@@ -651,7 +714,8 @@ function Workspace({
                 {reply.task} · {reply.route} · {reply.inferenceMs} ms ·{" "}
                 {reply.verifiedRefs ?? 0} source ranges checked
               </small>
-              {!!reply.outputTokens && (
+              {(!!reply.outputTokens ||
+                reply.route === "backup completion") && (
                 <p>
                   AI draft · Verify against the source. Generated code is
                   untested.
@@ -660,7 +724,8 @@ function Workspace({
               {reply.steps && <p>{reply.steps.join(" → ")}</p>}
               {reply.assessment && <p>{reply.assessment}</p>}
               <pre>{reply.draft}</pre>
-              {!!reply.outputTokens && (
+              {(!!reply.outputTokens ||
+                reply.route === "backup completion") && (
                 <button
                   type="button"
                   onClick={() => {

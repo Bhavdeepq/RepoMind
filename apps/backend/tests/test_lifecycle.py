@@ -117,6 +117,11 @@ def test_workspace_ownership_recovery_and_purge(desktop):
     impact = c.post(ask, headers=h, json={"query": "What imports example?", "mode": "auto"})
     assert "Static import graph" in impact.text and "a.py" in impact.text
     assert "Insufficient" in c.post(ask, headers=h, json={"query": "xxnomatch"}).text
+    history = f"{WORK}/{job}/history"
+    assert (
+        c.post(ask, headers=h, json={"query": "where is example", "save": True}).status_code == 200
+    )
+    assert c.get(history).json()[0]["question"] == "where is example"
     assert c.get(f"{API}/{job}/files").status_code == 404
     metrics = f"{WORK}/{job}/metrics"
     assert c.get(metrics).json()["requests"] >= 4
@@ -127,6 +132,7 @@ def test_workspace_ownership_recovery_and_purge(desktop):
     saved = c.cookies.get("rm_session")
     _, other = sign_in(c, engine)
     assert c.get(metrics).status_code == 404
+    assert c.get(history).status_code == 404
     assert c.get(WORK).json() == []
     assert c.post(url, headers=other, json={"query": "example"}).status_code == 404
     assert c.get(files + "/" + file_id).status_code == 404
@@ -134,6 +140,8 @@ def test_workspace_ownership_recovery_and_purge(desktop):
     assert c.delete(f"{WORK}/{job}", headers=other).status_code == 404
     assert c.post(f"{WORK}/{job}/cancel", headers=other).status_code == 409
     c.cookies.set("rm_session", saved)
+    assert c.delete(history, headers=h).status_code == 200
+    assert c.get(history).json() == []
     assert c.delete(f"{WORK}/{job}", headers=h).status_code == 200
     assert c.get(files).status_code == 404
     assert c.get(WORK).json() == []

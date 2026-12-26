@@ -1,0 +1,252 @@
+{
+  "summary": {
+    "questions": 40,
+    "answerable": 36,
+    "anyGroup": 16,
+    "allGroups": 10,
+    "negativeControls": 4,
+    "negativesReturningCandidates": 4
+  },
+  "cases": [
+    {
+      "id": "click-01",
+      "required": 1,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "click-02",
+      "required": 1,
+      "covered": 1,
+      "candidates": 5
+    },
+    {
+      "id": "click-03",
+      "required": 1,
+      "covered": 1,
+      "candidates": 5
+    },
+    {
+      "id": "click-04",
+      "required": 1,
+      "covered": 1,
+      "candidates": 5
+    },
+    {
+      "id": "click-05",
+      "required": 1,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "click-06",
+      "required": 1,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "click-07",
+      "required": 3,
+      "covered": 1,
+      "candidates": 5
+    },
+    {
+      "id": "click-08",
+      "required": 4,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "click-09",
+      "required": 6,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "click-10",
+      "required": 1,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "click-11",
+      "required": 3,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "click-12",
+      "required": 2,
+      "covered": 1,
+      "candidates": 5
+    },
+    {
+      "id": "click-13",
+      "required": 2,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "click-14",
+      "required": 2,
+      "covered": 0,
+      "candidates": 10
+    },
+    {
+      "id": "click-15",
+      "required": 3,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "click-16",
+      "required": 1,
+      "covered": 1,
+      "candidates": 5
+    },
+    {
+      "id": "click-17",
+      "required": 2,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "click-18",
+      "required": 2,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "click-19",
+      "required": 0,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "click-20",
+      "required": 0,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "ky-01",
+      "required": 1,
+      "covered": 1,
+      "candidates": 5
+    },
+    {
+      "id": "ky-02",
+      "required": 1,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "ky-03",
+      "required": 1,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "ky-04",
+      "required": 1,
+      "covered": 1,
+      "candidates": 5
+    },
+    {
+      "id": "ky-05",
+      "required": 2,
+      "covered": 2,
+      "candidates": 5
+    },
+    {
+      "id": "ky-06",
+      "required": 1,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "ky-07",
+      "required": 3,
+      "covered": 1,
+      "candidates": 5
+    },
+    {
+      "id": "ky-08",
+      "required": 2,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "ky-09",
+      "required": 3,
+      "covered": 2,
+      "candidates": 5
+    },
+    {
+      "id": "ky-10",
+      "required": 2,
+      "covered": 1,
+      "candidates": 5
+    },
+    {
+      "id": "ky-11",
+      "required": 2,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "ky-12",
+      "required": 1,
+      "covered": 1,
+      "candidates": 5
+    },
+    {
+      "id": "ky-13",
+      "required": 2,
+      "covered": 1,
+      "candidates": 5
+    },
+    {
+      "id": "ky-14",
+      "required": 2,
+      "covered": 0,
+      "candidates": 10
+    },
+    {
+      "id": "ky-15",
+      "required": 4,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "ky-16",
+      "required": 1,
+      "covered": 1,
+      "candidates": 5
+    },
+    {
+      "id": "ky-17",
+      "required": 1,
+      "covered": 1,
+      "candidates": 5
+    },
+    {
+      "id": "ky-18",
+      "required": 1,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "ky-19",
+      "required": 0,
+      "covered": 0,
+      "candidates": 5
+    },
+    {
+      "id": "ky-20",
+      "required": 0,
+      "covered": 0,
+      "candidates": 5
+    }
+  ]
+}

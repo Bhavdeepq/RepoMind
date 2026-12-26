@@ -1,11 +1,13 @@
 """Shared desktop and authenticated personal scopes both ingest public sources only."""
 
+import json
 from time import monotonic
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from psycopg.types.json import Jsonb
 from sqlalchemy import text
 
 from repomind.ingest.github import Target
@@ -134,7 +136,8 @@ def metrics(request: Request, job: UUID):
                 text("""SELECT count(*) AS requests,
             coalesce(sum(output_tokens),0)::bigint AS generated,
             coalesce(percentile_disc(0.95) within group (order by elapsed_ms),0) AS p95,
-            count(*) filter(where route='source fallback') AS fallbacks
+            count(*) filter(where route in ('source fallback','backup completion')) AS fallbacks,
+            count(*) filter(where route='backup completion') AS backups
             FROM index_usage WHERE run_id=:id"""),
                 {"id": job},
             )
@@ -145,7 +148,11 @@ def metrics(request: Request, job: UUID):
             text("SELECT item_count FROM source_vectors WHERE run_id=:id AND model=:model"),
             {"id": job, "model": MODEL},
         )
-        return {**counts, "vectors": vectors or 0, "externalSpendUSD": 0}
+        return {
+            **counts,
+            "vectors": vectors or 0,
+            "externalSpendUSD": None if counts["backups"] else 0,
+        }
 
 
 @router.post("/indexes/{job}/search")
@@ -155,6 +162,35 @@ def retrieve(request: Request, job: UUID, query: Search):
         result = search(db, job, query)
     record(request.app.state.engine, request.state.owner, job, "search", result, start)
     return result
+
+
+@router.get("/indexes/{job}/history")
+def history_list(request: Request, job: UUID):
+    with local_db(request.app.state.engine, request.state.owner) as db:
+        if not db.scalar(
+            text("SELECT 1 FROM public_runs WHERE id=:id AND state='ready'"), {"id": job}
+        ):
+            raise HTTPException(404, "Index unavailable.")
+        return (
+            db.execute(
+                text("""SELECT id,question,task,response,created_at FROM chat_history
+          WHERE run_id=:id ORDER BY created_at DESC LIMIT 30"""),
+                {"id": job},
+            )
+            .mappings()
+            .all()
+        )
+
+
+@router.delete("/indexes/{job}/history")
+def history_clear(request: Request, job: UUID):
+    with local_db(request.app.state.engine, request.state.owner) as db:
+        if not db.scalar(
+            text("SELECT 1 FROM public_runs WHERE id=:id AND state='ready'"), {"id": job}
+        ):
+            raise HTTPException(404, "Index unavailable.")
+        db.execute(text("DELETE FROM chat_history WHERE run_id=:id"), {"id": job})
+    return {"cleared": True}
 
 
 @router.post("/indexes/{job}/ask")
@@ -172,6 +208,18 @@ def ask(request: Request, job: UUID, query: Question):
             )
         result["task"] = query.mode
         record(engine, owner, job, query.mode, result, start)
+        if query.save and result["route"] != "withheld":
+            with local_db(engine, owner) as db:
+                db.execute(
+                    text("""INSERT INTO chat_history(run_id,question,task,response)
+                  SELECT id,:question,:task,:response FROM public_runs WHERE id=:id AND state='ready'"""),
+                    {
+                        "id": job,
+                        "question": query.query,
+                        "task": query.mode,
+                        "response": Jsonb(json.loads(json.dumps(result, default=str))),
+                    },
+                )
 
     return StreamingResponse(stream(data, payload, log), media_type="text/event-stream")
 
