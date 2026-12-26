@@ -1,6 +1,6 @@
 # RepoMind
 
-A read-only codebase intelligence platform in development. **Phase 1** provides a Next.js application, FastAPI, GitHub App OAuth and a personal workspace backed by PostgreSQL. The dashboard lists permitted repository metadata after login. Indexing, source retrieval and generated answers belong to later phases.
+A read-only codebase intelligence platform in development. **Phase 1** provides Next.js, FastAPI, GitHub App OAuth and personal workspaces backed by PostgreSQL. **Phase 2** adds a local [public repository explorer](http://127.0.0.1:3000/explore) with commit snapshots, file filtering, symbols, imports and line links. Private source imports, semantic search and generated answers remain pending.
 
 [Blueprint](BLUEPRINT.md) · [Verification record](docs/project-state.md) · [Decisions](docs/decisions/001-foundation.md) · [Evaluation rubric](evaluation/rubric.md)
 
@@ -23,9 +23,10 @@ pwsh -NoProfile -File .\scripts\Local.ps1 Verify
 
 This generates a local `.env` once, initializes a private database on 127.0.0.1 port 55432, creates a non-owner application role and migrates the dedicated `repomind_verify` database. It runs Ruff, pytest, the offline dataset validator, locked pnpm installation, peer checks, ESLint, Next.js type generation, TypeScript, Vitest, the production build and Compose configuration validation when the CLI is present. The script stops on a failed command. Stop an existing standalone production server before rebuilding on Windows since it holds a lock on its output directory.
 
-To repeat the source and model checks, use the following commands. The first model run downloads approximately 2.3 GB of safetensors under `.local/hf`. It sends only fixed model download requests. The sample inputs are synthetic strings, no repository code is executed and no paid API key is needed.
+To repeat the broker, source and model checks, use the following commands. The broker probe uses a checksum-verified third-party Redis for Windows 8.12.2 build under `.local`, starts a temporary password-protected loopback instance and checks Celery delivery. The source check fetches pinned public files. The first model run downloads approximately 2.3 GB of safetensors under `.local/hf`. Its sample inputs are synthetic strings. No paid API key is needed.
 
 ```powershell
+pwsh -NoProfile -File .\scripts\CheckBroker.ps1
 .\apps\backend\.venv\Scripts\python.exe .\evaluation\verify.py --fetch
 pwsh -NoProfile -File .\scripts\Local.ps1 Model
 ```
@@ -52,11 +53,40 @@ Invoke-RestMethod http://localhost:3000/api/v1/health/live
 Invoke-RestMethod http://localhost:3000/api/v1/openapi.json | Select-Object info
 ```
 
-Expect `ready`, a live response with `status = ok` and the API title. With blank GitHub settings the landing page shows **Setup required**. This is intentional. Use Ctrl+C in each server terminal to stop them, then run the following from the root.
+Expect `ready`, a live response with `status = ok` and the API title. Blank GitHub settings leave sign-in unconfigured. The local public explorer works without sign-in. Use Ctrl+C in each server terminal to stop them, then run the following from the root.
 
 ```powershell
 pwsh -NoProfile -File .\scripts\Local.ps1 StopDatabase
 ```
+
+### Index a public repository
+
+Open [Explore](http://127.0.0.1:3000/explore), select **Import**, enter `pallets/click` and optionally paste the full lowercase commit SHA. An empty SHA follows the default branch once. Refresh resolves the latest commit again. Choose an indexed revision, filter by path and select a symbol or import. The line number opens the corresponding line at that exact GitHub commit.
+
+For a reproducible run with both servers started, use a third PowerShell terminal.
+
+```powershell
+$base = 'http://127.0.0.1:3000/api/v1/public/indexes'
+$headers = @{
+    Origin = 'http://127.0.0.1:3000'
+    'X-RepoMind-Local' = '1'
+    'Idempotency-Key' = [guid]::NewGuid().ToString()
+}
+$body = @{
+    repository = 'pallets/click'
+    commit = '433aba86a63681012bf7173a8881d3aca0ecc9e8'
+} | ConvertTo-Json
+$job = Invoke-RestMethod -Method Post -Uri $base -Headers $headers -ContentType 'application/json' -Body $body
+do {
+    Start-Sleep -Seconds 2
+    $run = (Invoke-RestMethod $base) | Where-Object id -eq $job.id
+} while ($run.state -in 'queued','fetching','parsing')
+$run | Select-Object repository, sha, state, total, reused, error
+if ($run.state -ne 'ready') { throw 'Index unavailable. See the error above.' }
+Invoke-RestMethod "$base/$($run.id)/files" | ForEach-Object { $_ } | Select-Object -First 5
+```
+
+Use the same idempotency key to replay a submission. Use a new one to retry a failed import. This mode is for trusted local development. Anyone with access to the local service can browse the public snapshots. Keep both servers bound to loopback and avoid forwarding their ports. See [indexer design and limits](docs/decisions/002-public-index.md).
 
 ## 2. Linux container stack
 
@@ -77,7 +107,7 @@ docker compose --profile checks run --rm verify
 Invoke-RestMethod http://localhost:3000/api/v1/health/live
 ```
 
-The migration container should exit successfully. The worker uses a Linux Celery process with a Redis broker. The verification container runs the backend suite, an isolated Qdrant lookup, a rolled-back Neo4j traversal and a Redis/Celery ping. Native tests use an in-memory Celery transport. A native pass does not certify the Compose stack.
+The migration container should exit successfully. The worker uses a Linux Celery process with a Redis broker. The verification container runs the backend suite, an isolated Qdrant lookup, a rolled-back Neo4j traversal and a Redis/Celery task with a receipt. Native pytest uses an in-memory Celery transport. The separate Windows broker check uses real Redis. Full Compose runtime verification remains pending.
 
 ```powershell
 docker compose logs --tail 60 api worker migrate
@@ -101,6 +131,7 @@ Use [GitHub's user authorization flow](https://docs.github.com/en/apps/creating-
 | MIGRATION_DATABASE_URL, DATABASE_URL | Constructed by the launcher or Compose. Administrative privileges belong only to bootstrap and migration commands. |
 | API_ORIGIN | Build-time reverse proxy destination. Native default is loopback and the Docker build uses the internal API service. |
 | REDIS_BROKER_URL, NEO4J_URI, QDRANT_URL | Worker broker and service verification addresses. The latter two default to Compose hostnames. |
+| LOCAL_PUBLIC_INDEX | Disabled by default. The native API launcher enables this only for the local public explorer. |
 
 ## 4. Current HTTP surface
 
@@ -115,13 +146,18 @@ Use [GitHub's user authorization flow](https://docs.github.com/en/apps/creating-
 | POST /api/v1/auth/logout | Validate Origin and X-CSRF-Token, delete session, expire cookie |
 | GET /api/v1/github/installations | Page of readable installations for the current user |
 | GET /api/v1/github/installations/{id}/repos | Page of permitted repository names, IDs and visibility |
+| GET /api/v1/public/indexes | Latest 100 local jobs including progress, failures and published revisions |
+| POST /api/v1/public/indexes | Submit owner/repo and optional commit with the headers shown above. Returns HTTP 202 and a job ID. |
+| POST /api/v1/public/indexes/{job}/cancel | Cancel active import with the same local origin and application header |
+| GET /api/v1/public/indexes/{job}/files | Published paths and symbol counts |
+| GET /api/v1/public/indexes/{job}/files/{file_id} | Source, digest, SHA, byte and line ranges, imports and symbols |
 
 ## 5. Project map
 
 - `apps/web` holds the App Router shell, themes, access view, query client, production Dockerfile and component tests.
 - `apps/backend` holds request handlers, typed settings, the GitHub adapter, session management, PostgreSQL scope handling, migrations, worker configuration and integration tests.
 - `services/inference` isolates the pinned CPU model compatibility check from the API environment.
-- `evaluation` contains the frozen split, first 20 preliminary questions, source digests, rubric and validator.
+- `evaluation` contains the frozen split, first 40 preliminary questions, source digests, rubric and validator.
 - `scripts` and `compose.yaml` support native and container workflows. `.github/workflows/foundation.yml` defines CI. Model downloads in CI require manual workflow dispatch.
 
 Never commit local credentials, database directories or model caches. There are no fabricated benchmark results. See the [phase ledger](docs/project-state.md) before starting another phase.

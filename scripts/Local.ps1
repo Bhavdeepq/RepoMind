@@ -76,6 +76,7 @@ uv sync --locked --python $python
 & .venv/Scripts/alembic.exe current
 Remove-Item Env:MIGRATION_DATABASE_URL
 if ($Action -eq 'Api') {
+    $env:LOCAL_PUBLIC_INDEX = 'true'
     & .venv/Scripts/uvicorn.exe repomind.main:create_app --factory --env-file "$root\.env" --host 127.0.0.1 --port 8000 --no-access-log
     return
 }

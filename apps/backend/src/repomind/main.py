@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 
 from repomind.api.auth import router
+from repomind.api.public import router as public_router
 from repomind.github.client import GitHub
 from repomind.settings import Settings
 from repomind.storage.db import ready
@@ -41,6 +42,8 @@ def create_app(settings: Settings | None = None, transport=None):
     )
     app.state.config, app.state.engine, app.state.github = cfg, engine, github
     app.include_router(router, prefix="/api/v1")
+    if cfg.local_public_index:
+        app.include_router(public_router, prefix="/api/v1")
 
     @app.middleware("http")
     async def headers(request: Request, call_next):
@@ -83,7 +86,8 @@ def create_app(settings: Settings | None = None, transport=None):
 
     @app.get("/api/v1/health/live")
     def live():
-        return {"status": "ok", "githubConfigured": bool(cfg.github_client_id)}
+        flags = {"localPublicIndex": True} if cfg.local_public_index else {}
+        return {"status": "ok", "githubConfigured": bool(cfg.github_client_id), **flags}
 
     @app.get("/internal/ready")
     def readiness():

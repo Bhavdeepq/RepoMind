@@ -83,7 +83,8 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
             </a>
           ) : (
             <button className="outline" onClick={() => open("setup")}>
-              Get started <ArrowUpRight size={15} />
+              {health.data?.localPublicIndex ? "GitHub setup" : "Get started"}{" "}
+              <ArrowUpRight size={15} />
             </button>
           )}
         </nav>
@@ -109,14 +110,19 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
                 your codebase<span>.</span>
               </h1>
               <p>
-                Start with read-only GitHub access. Review which repositories
-                RepoMind can see before sharing any source code.
+                {health.data?.localPublicIndex
+                  ? "Explore a public GitHub repository by file, symbol and commit. Inspect the original source, line by line."
+                  : "Start with read-only GitHub access. Review which repositories RepoMind can see before sharing any source code."}
               </p>
               {dashboard && !user.isPending && (
                 <p role="alert">Sign in to open your workspace.</p>
               )}
               <div className="actions">
-                {signedIn ? (
+                {health.data?.localPublicIndex ? (
+                  <Link className="primary" href="/explore">
+                    Explore repositories <ArrowRight size={18} />
+                  </Link>
+                ) : signedIn ? (
                   <a className="primary" href="/dashboard">
                     Open workspace <ArrowRight size={18} />
                   </a>
@@ -179,7 +185,13 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
               <ShieldCheck />
               <div>
                 <h2>Repository access</h2>
-                <span>{signedIn ? "Read-only" : "No active connection"}</span>
+                <span>
+                  {signedIn
+                    ? "Read-only"
+                    : health.data?.localPublicIndex
+                      ? "Public only"
+                      : "No active connection"}
+                </span>
               </div>
             </div>
           </section>
@@ -230,8 +242,8 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
           <>
             <h2 id="dialog-heading">How RepoMind works</h2>
             <p>
-              The foundation supports GitHub sign-in and permission checks.
-              Indexing and answers are planned for later phases.
+              The desktop explorer indexes public GitHub snapshots. GitHub
+              sign-in is separate and only lists granted repository metadata.
             </p>
             <ol>
               <li>
@@ -239,8 +251,8 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
                 repositories visible to your GitHub App.
               </li>
               <li>
-                <strong>Map.</strong> The planned index will link symbols, files
-                and dependencies at a specific commit.
+                <strong>Map.</strong> Inspect files, symbols and imports at an
+                exact commit. Repository code is never run.
               </li>
               <li>
                 <strong>Verify.</strong> Future answers will link claims to the

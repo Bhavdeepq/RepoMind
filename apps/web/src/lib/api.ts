@@ -3,7 +3,11 @@ export type User = {
   workspace: { name: string };
   csrfToken: string;
 };
-export type Health = { status: string; githubConfigured: boolean };
+export type Health = {
+  status: string;
+  githubConfigured: boolean;
+  localPublicIndex?: boolean;
+};
 export type Installation = { id: number; account: string };
 export type Repository = { id: number; name: string; private: boolean };
 export type Page<T> = { items: T[]; nextPage: number | null };

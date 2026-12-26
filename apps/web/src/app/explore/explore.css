@@ -1,0 +1,292 @@
+.explorer {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+  overflow: hidden;
+}
+.explorer header,
+.explorer .tools,
+.explorer .facts,
+.explorer .job,
+.explorer .filter,
+.explorer .workbench h2,
+.explorer footer,
+.explorer .rows button,
+.explorer .facts a,
+.explorer .source-pane a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.explorer header {
+  padding: 15px 25px;
+  background: #141517;
+}
+.explorer .logo {
+  margin: 0;
+  font-size: 19px;
+}
+.explorer .desk,
+.explorer .crumb {
+  color: var(--muted);
+}
+.explorer .tools {
+  margin-left: auto;
+}
+.explorer .outline,
+.explorer .primary,
+.explorer select {
+  margin: 0;
+  font-size: 14px;
+  padding: 10px 14px;
+  border-radius: 7px;
+}
+.explorer .outline {
+  padding: 11px;
+}
+.explorer select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  max-width: 42vw;
+}
+.explorer .job,
+.explorer .facts {
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: #b5b7bd;
+  gap: 24px;
+  padding: 12px 25px;
+  flex-wrap: wrap;
+}
+.explorer .facts .success {
+  color: #7bdcaf;
+}
+.explorer .facts details {
+  position: relative;
+}
+.explorer summary {
+  cursor: pointer;
+}
+.explorer details > div {
+  position: absolute;
+  top: 28px;
+  background: var(--panel);
+  padding: 12px;
+  width: 205px;
+  z-index: 25;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+.explorer .job {
+  background: #352019;
+  color: #ffab88;
+}
+.explorer .job button {
+  text-decoration: underline;
+}
+.explorer .facts a,
+.explorer .source-pane a {
+  color: var(--accent);
+  margin-left: auto;
+  font-family: Consolas, monospace;
+}
+.workbench {
+  display: grid;
+  grid-template-columns: clamp(235px, 22vw, 350px) minmax(0, 1fr) clamp(
+      215px,
+      20vw,
+      340px
+    );
+  flex: 1;
+  min-height: 0;
+}
+.workbench aside,
+.source-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.workbench aside {
+  background: #151619;
+}
+.source-pane {
+  border-inline: 1px solid var(--border);
+  min-width: 0;
+}
+.workbench h2 {
+  padding: 14px 16px;
+  font-weight: 600;
+  color: #e0e0e3;
+  font-size: 14px;
+}
+.source-pane h2,
+.explorer footer {
+  border-bottom: 1px solid var(--border);
+  background: #18191d;
+  font:
+    13px/1.5 Consolas,
+    monospace;
+}
+.source-pane h2 span,
+.workbench .rows span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.explorer footer {
+  padding: 6px 15px;
+  color: #b2b4bb;
+  font-size: 12px;
+  justify-content: space-between;
+  border-block: 1px solid var(--border);
+}
+.explorer small {
+  margin-left: auto;
+  color: #a1a4ab;
+  font:
+    12px Consolas,
+    monospace;
+}
+.explorer .filter {
+  margin: 0 12px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  padding: 7px 10px;
+  background: #101113;
+  color: #a7a9af;
+}
+.explorer .filter:focus-within {
+  border-color: var(--accent);
+}
+.filter input {
+  width: 100%;
+  outline: none;
+  font-size: 13px;
+  color: var(--fg);
+}
+.explorer .rows {
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 0 8px 15px;
+  font:
+    13px/1.4 Consolas,
+    monospace;
+  color: #c4c5cb;
+}
+.explorer .rows button {
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 5px;
+  text-align: left;
+}
+.explorer .rows button svg {
+  flex-shrink: 0;
+  color: #9599a5;
+}
+.explorer .outline-pane svg {
+  color: #eb9a69;
+}
+.explorer .rows button:hover {
+  background: #ffffff09;
+}
+.explorer .rows button[aria-pressed="true"],
+.explorer .rows button[aria-pressed="true"] svg,
+.explorer .mobile-tabs [aria-pressed="true"] {
+  color: #ff9c70;
+  background: #ff763319;
+}
+.explorer .rows p {
+  font:
+    14px/1.65 Arial,
+    sans-serif;
+  padding: 8px;
+}
+.explorer .editor-host,
+.explorer .fallback {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.explorer .fallback {
+  overflow: auto;
+  padding: 12px;
+}
+.explorer .empty {
+  margin: auto;
+  padding: 32px;
+}
+.explorer .empty svg {
+  color: var(--accent);
+}
+.explorer .empty h1 {
+  font-size: 38px;
+}
+.explorer .empty p {
+  margin: 16px 0 28px;
+}
+.explorer form label {
+  display: block;
+  margin-block: 20px;
+}
+.explorer form input {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--border);
+  background: #111214;
+  border-radius: 6px;
+  padding: 11px;
+  margin-top: 7px;
+}
+.explorer [role="alert"] {
+  font-size: 14px;
+  margin: 12px;
+  color: #ffa87c;
+}
+.explorer .mobile-tabs {
+  display: none;
+}
+@media (max-width: 850px) {
+  .explorer header {
+    flex-wrap: wrap;
+    padding: 11px 14px;
+  }
+  .explorer .tools {
+    margin: 0;
+    width: 100%;
+    gap: 6px;
+  }
+  .explorer select {
+    flex: 1;
+    min-width: 0;
+    max-width: unset;
+  }
+  .explorer .facts {
+    gap: 6px 14px;
+    padding: 9px 14px;
+    font-size: 12px;
+  }
+  .explorer .facts details > div {
+    right: 0;
+  }
+  .explorer .mobile-tabs {
+    display: flex;
+  }
+  .explorer .mobile-tabs button {
+    padding: 9px;
+    flex: 1;
+  }
+  .workbench {
+    display: flex;
+    flex-direction: column;
+  }
+  .workbench > * {
+    flex: 1;
+  }
+  [data-panel]:not([data-panel="Files"]) .browser-pane,
+  [data-panel]:not([data-panel="Outline"]) .outline-pane,
+  [data-panel]:not([data-panel="Source"]) .source-pane {
+    display: none;
+  }
+}

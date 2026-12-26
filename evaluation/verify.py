@@ -1,4 +1,4 @@
-"""Validate the Phase 1 split and annotated spans, optionally against upstream."""
+"""Validate the pilot split and annotated spans, optionally against upstream."""
 
 import argparse
 import hashlib
@@ -42,8 +42,8 @@ def validate(fetch: bool):
                     content = response.read(2_000_000)
                 assert hashlib.sha256(content).hexdigest() == f["sha256"], key
                 files[key] = content.decode("utf-8").splitlines()
-    assert len(questions) == len({q["id"] for q in questions}) == 20
-    assert Counter(q["task"] for q in questions) == {
+    assert len(questions) == len({q["id"] for q in questions}) == 40
+    expected = {
         "definition": 3,
         "behavior": 3,
         "flow": 3,
@@ -54,6 +54,11 @@ def validate(fetch: bool):
         "tests": 2,
         "negative": 2,
     }
+    assert {q["repository"] for q in questions} == set(manifest["verifiedFiles"])
+    for name in manifest["verifiedFiles"]:
+        assert (
+            Counter(q["task"] for q in questions if q["repository"] == name) == expected
+        )
     for q in questions:
         assert repos[q["repository"]]["split"] == "dev"
         assert q["question"] and q["reference"]

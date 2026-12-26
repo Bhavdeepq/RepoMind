@@ -1,0 +1,516 @@
+"use client";
+import Link from "next/link";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import {
+  ArrowUpRight,
+  BookOpen,
+  Braces,
+  ChevronRight,
+  Code2,
+  FileCode2,
+  GitCommitHorizontal,
+  Layers,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
+import { read } from "@/lib/api";
+import { Viewer } from "./viewer";
+
+type Job = {
+  id: string;
+  repository: string;
+  sha: string | null;
+  requested_sha: string | null;
+  state: string;
+  processed: number;
+  total: number;
+  reused: number;
+  error: string | null;
+  summary: {
+    files: number;
+    symbols: number;
+    partial: number;
+    chunks: number;
+    skipped: Record<string, number>;
+  };
+};
+type FileRow = {
+  id: string;
+  path: string;
+  language: string;
+  status: string;
+  symbols: number;
+};
+type Item = { name: string; kind: string; start: number; end: number };
+type Source = {
+  path: string;
+  sha: string;
+  source: string;
+  language: string;
+  analysis: {
+    symbols: Item[];
+    imports: { line: number; text: string }[];
+    status: string;
+  };
+};
+const root = "/public/indexes";
+const busy = (job: Job) =>
+  ["queued", "fetching", "parsing"].includes(job.state);
+
+async function change(
+  input: { repository: string; commit?: string | null } | { cancel: string },
+) {
+  const cancel = "cancel" in input;
+  const response = await fetch(
+    "/api/v1" + root + (cancel ? "/" + input.cancel + "/cancel" : ""),
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": crypto.randomUUID(),
+        "X-RepoMind-Local": "1",
+      },
+      body: cancel ? undefined : JSON.stringify(input),
+    },
+  );
+  const result = await response.json();
+  if (!response.ok)
+    throw new Error(
+      response.status === 422
+        ? "Use owner/repository and an optional full 40-character commit SHA."
+        : result.detail || "Request failed.",
+    );
+  return result.id as string;
+}
+
+export function Explorer() {
+  const [chosen, choose] = useState("");
+  const [pending, track] = useState("");
+  const [dismissed, dismiss] = useState("");
+  const [repo, edit] = useState("");
+  const [sha, pin] = useState("");
+  const modal = useRef<HTMLDialogElement>(null);
+  const client = useQueryClient();
+  const jobs = useQuery({
+    queryKey: ["indexes"],
+    queryFn: () => read<Job[]>(root),
+    refetchInterval: (query) => (query.state.data?.some(busy) ? 1000 : 10000),
+  });
+  const action = useMutation({
+    mutationFn: change,
+    onSuccess: (id, input) => {
+      if (!("cancel" in input)) {
+        track(id);
+        modal.current?.close();
+        edit("");
+        pin("");
+      }
+      client.invalidateQueries({ queryKey: ["indexes"] });
+    },
+  });
+  const all = jobs.data ?? [];
+  const recent = all.find((j) => j.id === pending);
+  const shown =
+    recent?.state === "ready"
+      ? recent
+      : (all.find((j) => j.id === chosen && j.state === "ready") ??
+        all.find((j) => j.state === "ready"));
+  const latest = all[0];
+  const operation =
+    recent && recent.state !== "ready"
+      ? recent
+      : (all.find(busy) ??
+        (latest && latest.id !== dismissed && latest.state !== "ready"
+          ? latest
+          : undefined));
+  const versions = all.filter(
+    (j, index) =>
+      j.state === "ready" &&
+      all.findIndex(
+        (v) =>
+          v.state === "ready" &&
+          v.repository === j.repository &&
+          v.sha === j.sha,
+      ) === index,
+  );
+  const open = () => {
+    action.reset();
+    modal.current?.showModal();
+  };
+  return (
+    <div className="surface explorer">
+      <header>
+        <Link className="logo" href="/">
+          <Layers size={25} /> RepoMind
+        </Link>
+        <ChevronRight className="crumb" size={15} />
+        <span className="desk">Public explorer</span>
+        <div className="tools">
+          {shown && (
+            <select
+              aria-label="Repository and commit"
+              value={shown.id}
+              onChange={(e) => {
+                choose(e.target.value);
+                track("");
+              }}
+            >
+              {versions.map((j) => (
+                <option key={j.id} value={j.id}>
+                  {j.repository} · {j.sha?.slice(0, 8)}
+                </option>
+              ))}
+            </select>
+          )}
+          {shown && (
+            <button
+              title="Index the latest default branch"
+              aria-label="Refresh repository"
+              className="outline"
+              disabled={
+                action.isPending ||
+                all.some((j) => busy(j) && j.repository === shown.repository)
+              }
+              onClick={() => action.mutate({ repository: shown.repository })}
+            >
+              <RefreshCw size={16} />
+            </button>
+          )}
+          <button className="primary" onClick={open}>
+            <Plus size={17} />
+            Import
+          </button>
+        </div>
+      </header>
+      {jobs.isError && (
+        <p role="alert">
+          Cannot reach the local index. Start the API with Local.ps1 Api.
+        </p>
+      )}
+      {action.isError && !modal.current?.open && (
+        <p role="alert">{action.error.message}</p>
+      )}
+      {operation && (
+        <div className="job" role="status">
+          {busy(operation) && (
+            <LoaderCircle className="animate-spin" size={16} />
+          )}
+          {operation.repository} · {operation.error ?? operation.state}{" "}
+          {operation.state === "parsing" &&
+            `${operation.processed} / ${operation.total} files`}
+          {busy(operation) ? (
+            <button onClick={() => action.mutate({ cancel: operation.id })}>
+              Cancel
+            </button>
+          ) : (
+            <>
+              <button
+                onClick={() =>
+                  action.mutate({
+                    repository: operation.repository,
+                    commit: operation.requested_sha,
+                  })
+                }
+              >
+                Retry
+              </button>
+              <button
+                onClick={() => {
+                  dismiss(operation.id);
+                  track("");
+                }}
+              >
+                Dismiss
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {shown ? (
+        <Workspace key={shown.id} run={shown} />
+      ) : (
+        <section className="empty">
+          <BookOpen size={36} />
+          <h1>
+            {jobs.isPending
+              ? "Reading indexes…"
+              : operation && busy(operation)
+                ? "Indexing source…"
+                : "Explore a public repository"}
+          </h1>
+          <p>
+            Enter a GitHub owner and repository name to map files, symbols and
+            imports at a specific commit.
+          </p>
+          <button className="primary" onClick={open}>
+            Import repository
+          </button>
+        </section>
+      )}
+      <dialog ref={modal} aria-labelledby="import-title">
+        <button
+          className="close"
+          aria-label="Close"
+          onClick={() => modal.current?.close()}
+        >
+          <X size={20} />
+        </button>
+        <span className="eyebrow">Local index</span>
+        <h2 id="import-title">Import from GitHub</h2>
+        <p>
+          Public repositories only. Source stays in this local database and is
+          visible to users of this device.
+        </p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            action.mutate({
+              repository: repo.trim(),
+              commit: sha.trim() || null,
+            });
+          }}
+        >
+          <label>
+            GitHub owner/repository
+            <input
+              value={repo}
+              onChange={(e) => edit(e.target.value)}
+              required
+              maxLength={140}
+              placeholder="pallets/click"
+            />
+          </label>
+          <label>
+            Commit SHA (optional)
+            <input
+              value={sha}
+              onChange={(e) => pin(e.target.value)}
+              placeholder="Latest default branch"
+              pattern="[0-9a-f]{40}"
+            />
+          </label>
+          {action.isError && <p role="alert">{action.error.message}</p>}
+          <button type="submit" className="primary" disabled={action.isPending}>
+            Start indexing <ChevronRight size={16} />
+          </button>
+        </form>
+      </dialog>
+    </div>
+  );
+}
+
+function Workspace({ run }: { run: Job }) {
+  const [path, setPath] = useState("");
+  const [query, search] = useState("");
+  const [tab, show] = useState("Files");
+  const base = root + "/" + run.id + "/files";
+  const files = useQuery({
+    queryKey: ["files", run.id],
+    queryFn: () => read<FileRow[]>(base),
+  });
+  const list = files.data ?? [];
+  const file =
+    list.find((f) => f.id === path) ??
+    list.find((f) => /^readme\.md$/i.test(f.path)) ??
+    list.find((f) => f.symbols > 0) ??
+    list[0];
+  const matches = list.filter((f) =>
+    f.path.toLowerCase().includes(query.toLowerCase()),
+  );
+  const content = useQuery({
+    queryKey: ["file", run.id, file?.id],
+    queryFn: () => read<Source>(base + "/" + file.id),
+    enabled: !!file,
+  });
+  const s = run.summary;
+  const skipped = Object.values(s.skipped).reduce((a, b) => a + b, 0);
+  return (
+    <>
+      <div className="facts">
+        <span className="success">● Indexed</span>
+        <span>{s.files} files</span>
+        <span>{s.symbols.toLocaleString("en-US")} symbols</span>
+        <span>{s.chunks.toLocaleString("en-US")} chunks</span>
+        <span>{run.reused} reused</span>
+        <details>
+          <summary>
+            {skipped} skipped · {s.partial} partial
+          </summary>
+          <div>
+            {Object.entries(s.skipped).map(([key, count]) => (
+              <div key={key}>
+                {key} · {count}
+              </div>
+            ))}
+            Partial files contain syntax errors.
+          </div>
+        </details>
+        <a
+          href={`https://github.com/${run.repository}/commit/${run.sha}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <GitCommitHorizontal size={17} />
+          {run.sha?.slice(0, 10)}
+          <ArrowUpRight size={14} />
+        </a>
+      </div>
+      <div className="mobile-tabs">
+        {["Files", "Source", "Outline"].map((t) => (
+          <button key={t} aria-pressed={t === tab} onClick={() => show(t)}>
+            {t}
+          </button>
+        ))}
+      </div>
+      <div className="workbench" data-panel={tab}>
+        <aside className="browser-pane">
+          <h2>
+            Files <small>{matches.length}</small>
+          </h2>
+          <label className="filter">
+            <Search size={15} />
+            <input
+              type="search"
+              aria-label="Search files"
+              placeholder="Filter by path"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+          </label>
+          <div className="rows">
+            {files.isError
+              ? "Could not load files"
+              : !matches.length
+                ? "No matching files"
+                : matches.map((f) => (
+                    <button
+                      key={f.id}
+                      className="file-row"
+                      aria-pressed={f === file}
+                      title={f.path}
+                      onClick={() => {
+                        setPath(f.id);
+                        show("Source");
+                      }}
+                    >
+                      <FileCode2 size={15} />
+                      <span dir="rtl">
+                        <bdi>{f.path}</bdi>
+                      </span>
+                    </button>
+                  ))}
+          </div>
+        </aside>
+        {content.data ? (
+          <DocumentPane
+            key={file.id}
+            doc={content.data}
+            repo={run.repository}
+            jump={() => show("Source")}
+          />
+        ) : (
+          <section className="source-pane">
+            {content.isError ? "Source unavailable" : "Loading source…"}
+          </section>
+        )}
+      </div>
+    </>
+  );
+}
+
+function DocumentPane({
+  doc,
+  repo,
+  jump,
+}: {
+  doc: Source;
+  repo: string;
+  jump: () => void;
+}) {
+  const [line, go] = useState(1);
+  const [filter, find] = useState("");
+  const items = doc.analysis.symbols.filter((s) =>
+    s.name.toLowerCase().includes(filter.toLowerCase()),
+  );
+  const href = `https://github.com/${repo}/blob/${doc.sha}/${doc.path.split("/").map(encodeURIComponent).join("/")}#L${line}`;
+  return (
+    <>
+      <section className="source-pane">
+        <h2>
+          <Code2 size={16} />
+          <span title={doc.path}>{doc.path}</span>
+          <a target="_blank" rel="noreferrer" href={href}>
+            L{line}
+            <ArrowUpRight size={14} />
+          </a>
+        </h2>
+        <Viewer
+          source={doc.source}
+          language={doc.language}
+          line={line}
+          path={doc.path}
+        />
+        <footer>
+          {doc.language} · {doc.analysis.status} <span>Read only</span>
+        </footer>
+      </section>
+      <aside className="outline-pane">
+        <h2>
+          Outline <small>{doc.analysis.symbols.length}</small>
+        </h2>
+        <label className="filter">
+          <Search size={15} />
+          <input
+            type="search"
+            aria-label="Search symbols"
+            placeholder="Find a symbol"
+            value={filter}
+            onChange={(e) => find(e.target.value)}
+          />
+        </label>
+        <div className="rows">
+          {!items.length && (
+            <p>
+              {doc.analysis.status === "text"
+                ? "Text view. Choose a Python or JavaScript / TypeScript file for symbols."
+                : "No matching symbols"}
+            </p>
+          )}
+          {items.map((s, i) => (
+            <button
+              key={i}
+              title={s.kind + " · " + s.name}
+              aria-pressed={line === s.start}
+              onClick={() => {
+                go(s.start);
+                jump();
+              }}
+            >
+              <Braces size={14} />
+              <span>{s.name}</span>
+              <small>{s.start}</small>
+            </button>
+          ))}
+          {!!doc.analysis.imports.length && <h2>Imports</h2>}
+          {doc.analysis.imports.map((item, i) => (
+            <button
+              key={i}
+              title={item.text}
+              onClick={() => {
+                go(item.line);
+                jump();
+              }}
+            >
+              <span>{item.text}</span>
+              <small>{item.line}</small>
+            </button>
+          ))}
+        </div>
+      </aside>
+    </>
+  );
+}

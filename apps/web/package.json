@@ -7,8 +7,9 @@
     "node": "24.x"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build --webpack",
+    "editor": "node scripts/editor.mjs",
+    "dev": "node scripts/editor.mjs && next dev",
+    "build": "node scripts/editor.mjs && next build --webpack",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
@@ -19,6 +20,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2",
     "lucide-react": "latest",
+    "monaco-editor": "^0.58.0",
     "motion": "^12",
     "next": "^16.5.3",
     "react": "^19.2.0",
@@ -34,6 +36,7 @@
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^28",

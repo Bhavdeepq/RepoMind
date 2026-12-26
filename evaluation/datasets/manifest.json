@@ -93,6 +93,43 @@
         "revision": "base",
         "sha256": "28a3fbc2c4daa98084433780790c2b0223eb95593036c0a41784eaefa5370a30"
       }
+    ],
+    "sindresorhus/ky": [
+      {
+        "path": "source/core/Ky.ts",
+        "revision": "head",
+        "sha256": "55b543457694aa0e72344cb3e8f06b3543c7610a4bc61f45f3530b997cf72f03"
+      },
+      {
+        "path": "source/index.ts",
+        "revision": "head",
+        "sha256": "d988bde0416a6488b099e63dbdf1beb09aaf8f970b702ea6209b168adf29ff6d"
+      },
+      {
+        "path": "source/utils/normalize.ts",
+        "revision": "head",
+        "sha256": "05bb30244db8d2f63575d46fc27011f4215af42519b77027d748272cf099aab0"
+      },
+      {
+        "path": "source/errors/TimeoutError.ts",
+        "revision": "head",
+        "sha256": "1bbafdd078ac08e7b0dff920fee713716897e2d39178f6c364be48221342a1d4"
+      },
+      {
+        "path": "source/utils/timeout.ts",
+        "revision": "head",
+        "sha256": "06d8df0754e87bc4aabfb4a0030d964ff54b5990ccc076d81c5846cdbed847d2"
+      },
+      {
+        "path": "test/retry.ts",
+        "revision": "head",
+        "sha256": "49ca9aab7a86d0bbba77836cd94d0a384bc2402058be3616d9f415ce6a4c8c99"
+      },
+      {
+        "path": "test/retry.ts",
+        "revision": "base",
+        "sha256": "678f3734b24d675faacd2d322ad8934970f5831116f328b24f387f5732666487"
+      }
     ]
   }
 }

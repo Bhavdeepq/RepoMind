@@ -1,0 +1,224 @@
+"""Transactional, local-only source generations. No user grants or shared cache."""
+
+import hashlib
+import logging
+import time
+from collections import Counter
+from contextlib import contextmanager
+from importlib.metadata import version
+from uuid import UUID
+
+from fastapi import HTTPException
+from psycopg.types.json import Jsonb
+from sqlalchemy import text
+
+from repomind.ingest.archive import unpack
+from repomind.ingest.github import Rejected, Target, fetch
+from repomind.parsing.runner import parse_batch
+
+PIPELINE = "ast-1:" + ",".join(
+    version(pkg)
+    for pkg in (
+        "tree-sitter",
+        "tree-sitter-python",
+        "tree-sitter-javascript",
+        "tree-sitter-typescript",
+        "pathspec",
+    )
+)
+ACTIVE = "state in ('queued','fetching','parsing')"
+
+
+@contextmanager
+def local_db(engine):
+    with engine.begin() as db:
+        db.execute(text("SET LOCAL app.public_local='on'"))
+        yield db
+
+
+def expire(db):
+    db.execute(
+        text(f"""UPDATE public_runs SET state='failed',error='Worker interrupted. Retry this import.'
+        WHERE {ACTIVE} AND heartbeat < now()-interval '5 minutes'""")
+    )
+
+
+def enqueue(engine, target: Target, request_id: UUID):
+    with local_db(engine) as db:
+        db.execute(text("SELECT pg_advisory_xact_lock(72508912)"))
+        expire(db)
+        old = (
+            db.execute(text("SELECT * FROM public_runs WHERE request_id=:key"), {"key": request_id})
+            .mappings()
+            .first()
+        )
+        if old:
+            if (old["repository"], old["requested_sha"]) != (target.repository, target.commit):
+                raise HTTPException(409, "Idempotency key reused for another request.")
+            return old["id"], False
+        if db.scalar(
+            text(f"SELECT 1 FROM public_runs WHERE repository=:name AND {ACTIVE}"),
+            {"name": target.repository},
+        ):
+            raise HTTPException(409, "An import for this repository is already running.")
+        if db.scalar(text(f"SELECT count(*) FROM public_runs WHERE {ACTIVE}")) >= 2:
+            raise HTTPException(429, "Two imports are already running.")
+        job = db.scalar(
+            text("""INSERT INTO public_runs(request_id,repository,requested_sha,pipeline)
+            VALUES (:key,:name,:sha,:pipeline) RETURNING id"""),
+            {
+                "key": request_id,
+                "name": target.repository,
+                "sha": target.commit,
+                "pipeline": PIPELINE,
+            },
+        )
+        return job, True
+
+
+class Cancelled(Exception):
+    pass
+
+
+def update(engine, job, stage, **values):
+    with local_db(engine) as db:
+        fields = ", ".join(f"{key}=:{key}" for key in ("state", *values))
+        expected = "state='queued'" if stage == "fetching" else ACTIVE
+        if not db.execute(
+            text(f"""UPDATE public_runs SET heartbeat=now(), {fields}
+                    WHERE id=:id AND {expected}"""),
+            {"id": job, "state": stage, **values},
+        ).rowcount:
+            raise Cancelled
+
+
+def build(engine, job, target, download=fetch):
+    started = last = time.monotonic()
+
+    def checkpoint():
+        nonlocal last
+        now = time.monotonic()
+        if now - started > 900:
+            raise Rejected("Indexing deadline exceeded.")
+        if now - last > 1:
+            with local_db(engine) as db:
+                if not db.scalar(
+                    text(f"SELECT 1 FROM public_runs WHERE id=:id AND {ACTIVE}"), {"id": job}
+                ):
+                    raise Cancelled
+            last = now
+
+    try:
+        update(engine, job, "fetching")
+        snapshot = download(target, checkpoint)
+        sources, skipped = unpack(snapshot, checkpoint)
+        update(
+            engine,
+            job,
+            "parsing",
+            total=len(sources),
+            sha=snapshot.commit,
+            github_id=snapshot.repo_id,
+        )
+        with local_db(engine) as db:
+            previous = db.scalar(
+                text("""SELECT id FROM public_runs WHERE state='ready'
+                AND github_id=:gh AND repository=:name AND pipeline=:pipeline
+                ORDER BY created_at DESC LIMIT 1"""),
+                {"gh": snapshot.repo_id, "name": target.repository, "pipeline": PIPELINE},
+            )
+            prior = {
+                row.path: row.digest
+                for row in db.execute(
+                    text("SELECT path,digest FROM public_sources WHERE run_id=:id"),
+                    {"id": previous},
+                )
+            }
+
+        unchanged = []
+        fresh = []
+        for path, (language, data) in sources.items():
+            digest = hashlib.sha256(data).hexdigest()
+            if prior.get(path) == digest:
+                unchanged.append(path)
+            else:
+                fresh.append(
+                    {
+                        "path": path,
+                        "language": language,
+                        "source": data.decode("utf8"),
+                        "digest": digest,
+                        "id": job,
+                    }
+                )
+        for i in range(0, len(fresh), 64):
+            checkpoint()
+            batch = fresh[i : i + 64]
+            results = parse_batch([(r["language"], r["source"]) for r in batch])
+            for row, analysis in zip(batch, results, strict=True):
+                row["analysis"] = Jsonb(analysis)
+            update(
+                engine,
+                job,
+                "parsing",
+                processed=i + len(batch) + len(unchanged),
+                reused=len(unchanged),
+            )
+        checkpoint()
+        # Lock once for final publication. A cancelled build cannot commit files.
+        with local_db(engine) as db:
+            if not db.scalar(
+                text("SELECT 1 FROM public_runs WHERE id=:id AND state='parsing' FOR UPDATE"),
+                {"id": job},
+            ):
+                raise Cancelled
+            if unchanged:
+                db.execute(
+                    text("""INSERT INTO public_sources(run_id,path,language,digest,source,analysis)
+                    SELECT :id,path,language,digest,source,analysis FROM public_sources
+                    WHERE run_id=:prior AND path=ANY(:paths)"""),
+                    {"id": job, "prior": previous, "paths": unchanged},
+                )
+            if fresh:
+                db.execute(
+                    text("""INSERT INTO public_sources(run_id,path,language,digest,source,analysis)
+                    VALUES (:id,:path,:language,:digest,:source,:analysis)"""),
+                    fresh,
+                )
+            counts = (
+                db.execute(
+                    text("""SELECT count(*) AS files,
+                sum(jsonb_array_length(analysis->'symbols')) AS symbols,
+                sum(jsonb_array_length(analysis->'chunks')) AS chunks,
+                count(*) FILTER(WHERE analysis->>'status'='partial') AS partial
+                FROM public_sources WHERE run_id=:id"""),
+                    {"id": job},
+                )
+                .mappings()
+                .one()
+            )
+            if counts["files"] != len(sources):
+                raise Rejected("Source manifest mismatch.")
+            summary = {
+                **counts,
+                "skipped": skipped,
+                "languages": dict(Counter(lang for lang, _ in sources.values())),
+            }
+            db.execute(
+                text("""UPDATE public_runs SET state='ready',processed=total,reused=:n,
+              summary=:summary, heartbeat=now() WHERE id=:id"""),
+                {"id": job, "summary": Jsonb(summary), "n": len(unchanged)},
+            )
+    except Cancelled:
+        return
+    except Exception as exc:
+        logging.error("index_failure job=%s type=%s", job, type(exc).__name__)
+        message = (
+            str(exc)
+            if isinstance(exc, Rejected)
+            else "Download or parsing failed. Check access and retry."
+        )
+        try:
+            update(engine, job, "failed", error=message)
+        except Cancelled:
+            pass
