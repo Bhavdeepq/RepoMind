@@ -371,6 +371,8 @@ type Reply = {
   results: Hit[];
   edges?: (Hit & { target: string; hops: number })[];
   method?: string;
+  steps?: string[];
+  assessment?: string;
   verifiedRefs?: number;
   task?: string;
   draft?: string;
@@ -405,10 +407,26 @@ function Workspace({
     refetchInterval: 30000,
   });
   const searching = ["search", "dense", "lexical"].includes(mode);
-  const [previous, remember] = useState("");
+  const historyKey = "repomind:" + root + ":" + run.id;
+  type Turn = { question: string; mode: string; answer: Reply };
+  const [history, save] = useState<Turn[]>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(historyKey) ?? "[]") as Turn[];
+    } catch {
+      return [];
+    }
+  });
+  const [retain, keep] = useState(history.length > 0);
+  const [replay, restore] = useState<Reply | null>(null);
+  const [previous, remember] = useState(
+    history.at(-1)?.question.slice(0, 120) ?? "",
+  );
+  const [phase, stage] = useState("");
   const [follow, continueThread] = useState(false);
   const lookup = useMutation({
     mutationFn: async (query: string) => {
+      restore(null);
+      stage("Retrieving…");
       const response = await fetch(
         "/api/v1" + root + "/" + run.id + (searching ? "/search" : "/ask"),
         {
@@ -432,13 +450,24 @@ function Workspace({
       );
       if (!response.ok) throw new Error("Search unavailable");
       if (searching) return (await response.json()) as Reply;
+      stage("Checking evidence…");
       const packet = (await response.text()).split("event: answer\ndata: ")[1];
       if (!packet) throw new Error("Missing answer");
       const answer = JSON.parse(packet) as Reply;
+      if (retain) {
+        const next = [...history, { question: query, mode, answer }].slice(-6);
+        save(next);
+        try {
+          sessionStorage.setItem(historyKey, JSON.stringify(next));
+        } catch {
+          keep(false);
+        }
+      }
       remember(query.slice(0, 120));
       return answer;
     },
   });
+  const reply = replay ?? lookup.data;
   const [path, setPath] = useState("");
   const [query, search] = useState("");
   const [tab, show] = useState("Files");
@@ -501,6 +530,7 @@ function Workspace({
             disabled={lookup.isPending}
             value={mode}
             onChange={(e) => {
+              restore(null);
               chooseMode(e.target.value);
               lookup.reset();
             }}
@@ -512,6 +542,7 @@ function Workspace({
             )}
             <option value="auto">Auto · choose task</option>
             <option value="explain">Ask about code</option>
+            <option value="calls">Trace symbol calls</option>
             <option value="impact">Trace impact</option>
             <option value="debug">Debug</option>
             <option value="tests">Draft tests</option>
@@ -522,6 +553,54 @@ function Workspace({
               </option>
             )}
           </select>
+          <div className="thread-tools">
+            <label>
+              <input
+                type="checkbox"
+                checked={retain}
+                disabled={lookup.isPending}
+                onChange={(e) => {
+                  keep(e.target.checked);
+                  if (!e.target.checked) {
+                    save([]);
+                    restore(null);
+                    remember("");
+                    continueThread(false);
+                    lookup.reset();
+                    try {
+                      sessionStorage.removeItem(historyKey);
+                    } catch {}
+                  }
+                }}
+              />{" "}
+              Keep last 6 answers in this tab
+            </label>
+            {!!history.length && (
+              <select
+                aria-label="Resume question"
+                disabled={lookup.isPending}
+                value=""
+                onChange={(e) => {
+                  const turn = history[Number(e.target.value)];
+                  if (turn) {
+                    restore(turn.answer);
+                    chooseMode(turn.mode);
+                    remember(turn.question.slice(0, 120));
+                    continueThread(true);
+                  }
+                }}
+              >
+                <option value="" disabled>
+                  Resume question
+                </option>
+                {history.map((t, i) => (
+                  <option key={i} value={i}>
+                    {t.question.slice(0, 64)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
           {previous && !searching && mode !== "compare" && (
             <label style={{ display: "block" }}>
               <input
@@ -554,7 +633,7 @@ function Workspace({
             />
             <button className="primary" disabled={lookup.isPending}>
               {lookup.isPending
-                ? "Working…"
+                ? phase
                 : searching
                   ? "Search"
                   : mode === "compare"
@@ -565,25 +644,54 @@ function Workspace({
           {lookup.isError && (
             <p role="alert">Could not search this revision.</p>
           )}
-          {lookup.data?.method && <p>Search method · {lookup.data.method}</p>}
-          {lookup.data?.draft && (
+          {reply?.method && <p>Search method · {reply.method}</p>}
+          {reply?.draft && (
             <section>
               <small>
-                {lookup.data.task} · {lookup.data.route} ·{" "}
-                {lookup.data.inferenceMs} ms · {lookup.data.verifiedRefs ?? 0}{" "}
-                source ranges checked
+                {reply.task} · {reply.route} · {reply.inferenceMs} ms ·{" "}
+                {reply.verifiedRefs ?? 0} source ranges checked
               </small>
-              {!!lookup.data.outputTokens && (
+              {!!reply.outputTokens && (
                 <p>
                   AI draft · Verify against the source. Generated code is
                   untested.
                 </p>
               )}
-              <pre>{lookup.data.draft}</pre>
-              {!!lookup.data.edges?.length && (
+              {reply.steps && <p>{reply.steps.join(" → ")}</p>}
+              {reply.assessment && <p>{reply.assessment}</p>}
+              <pre>{reply.draft}</pre>
+              {!!reply.outputTokens && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const href = URL.createObjectURL(
+                      new Blob(
+                        [
+                          reply.draft ?? "",
+                          "\n\nUnverified draft · " +
+                            run.repository +
+                            " @ " +
+                            run.sha +
+                            "\n",
+                          ...reply.results.map((h) => h.url + "\n"),
+                        ],
+                        { type: "text/plain" },
+                      ),
+                    );
+                    const link = document.createElement("a");
+                    link.href = href;
+                    link.download = "repomind-draft.txt";
+                    link.click();
+                    setTimeout(() => URL.revokeObjectURL(href), 1000);
+                  }}
+                >
+                  Save draft and sources
+                </button>
+              )}
+              {!!reply.edges?.length && (
                 <details>
-                  <summary>Import paths ({lookup.data.edges.length})</summary>
-                  {lookup.data.edges.map((edge) => (
+                  <summary>Dependency paths ({reply.edges.length})</summary>
+                  {reply.edges.map((edge) => (
                     <a
                       key={edge.evidenceId}
                       href={edge.url}
@@ -595,13 +703,13 @@ function Workspace({
                   ))}
                 </details>
               )}
-              {!!lookup.data.results.length && <h3>Source evidence</h3>}
+              {!!reply.results.length && <h3>Source evidence</h3>}
             </section>
           )}
-          {lookup.data?.results.length === 0 && !lookup.data.draft && (
+          {reply?.results.length === 0 && !reply.draft && (
             <p>No matching source found in this revision.</p>
           )}
-          {lookup.data?.results.map((hit, index) => (
+          {reply?.results.map((hit, index) => (
             <article key={hit.evidenceId}>
               <button
                 onClick={() => {

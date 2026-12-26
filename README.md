@@ -18,13 +18,32 @@ $env:HF_HUB_DISABLE_XET = "1"
 .\apps\backend\.venv\Scripts\python.exe .\evaluation\compare.py
 ```
 
-POST `/api/v1/public/indexes/{job}/ask` accepts a query, optional previous question and mode (`auto`, `explain`, `impact`, `debug`, `docs`, `tests`, or `compare` with a base job ID). The workspace equivalent uses the same session checks as search. The event stream emits progress and an answer. The UI displays the final result. Local inference uses a single worker with offline model loading. Concurrent requests can fall back to lexical matches.
+POST `/api/v1/public/indexes/{job}/ask` accepts a query, optional previous question and mode (`auto`, `explain`, `impact`, `calls`, `debug`, `docs`, `tests`, or `compare` with a base job ID). The workspace equivalent uses the same session checks as search. The event stream emits progress and an answer. The UI displays the final result. Local inference uses a single worker with offline model loading. Concurrent requests can fall back to lexical matches.
 
 **Search or ask** offers keyword, vector and hybrid search. New imports on the Windows launcher publish lexical results first. When the local AVX2 encoder is installed, the worker then stores 384-dimensional MiniLM embeddings for every chunk in PostgreSQL. Reimport older snapshots after model setup. An exact cosine scan covers the full selected revision using the first 64 tokens of each contextualized chunk. Hybrid retrieval uses reciprocal rank fusion and preserves exact symbol matches. The search API accepts `mode` values `lexical`, `dense` and `hybrid`. A missing index leaves keyword search available.
 
 Auto mode selects a task by intent. The assistant combines lexical and hybrid candidates, then adds up to three snippets from a cycle-safe, two-hop traversal of static imports. The graph covers files, with unresolved imports omitted. Qwen3 embeddings score that shortlist, reciprocal rank fusion combines ranks and BGE reranks up to six candidates. Exact symbols can be pinned first. Source answers show literal excerpts. Qwen2.5-Coder produces unverified debugging, documentation and test drafts with a 112-token cap. Inspect the linked evidence before relying on drafts. RepoMind never executes them. Before releasing an answer the server rechecks the revision, digest, path, line bounds and snippet. This verifies source references only. Generated statements can still be wrong.
 
 GET `/api/v1/public/indexes/{job}/metrics` or the workspace equivalent reports revision-specific request counts, p95 latency, output tokens, fallbacks and indexed vectors. The usage table excludes prompts and source. Zero API spend refers to local inference and excludes hardware and electricity. Metrics and embeddings cascade on revision deletion.
+
+### Trace, resume and review
+
+Choose **Trace symbol calls** and enter `Axios.request`. Migration 005 stores the static graph in PostgreSQL when a revision is first queried. Named imports, direct local calls and selected `this` and `self` references can resolve. The graph omits ambiguous bindings and does not establish runtime dispatch. Repeated names such as `fetch` can identify hundreds of locations. Add a frame such as `lib/core/Axios.js:75 Axios.request` to narrow a result.
+
+**Keep last 6 answers in this tab** is off by default. When enabled, the tab retains questions, responses and cited snippets in session storage for that revision across reloads. Disable it to clear that history. Keep this off on shared devices. **Save draft and sources** exports plain text for manual review.
+
+The local workflow selects a task, retrieves candidates, follows call and import links, checks source integrity and screens up to four prose claims against three excerpts with a pinned DeBERTa NLI model. The screen can miss incorrect statements, especially about code. It withholds strong contradictions and checks fenced Python tests for syntax. When inference is unavailable, an extractive fallback returns source. All inference runs locally.
+
+### Rehearse a release
+
+Run the native API and complete the verification build first. Install the model files using the download command above. Index the three pinned development heads and allow vector indexing to finish. The preview command starts a temporary production Next.js process on loopback port 3198, checks routes and assets, then stops it. For an interactive production build, stop the development web server and omit `-Smoke` to use port 3000.
+
+```powershell
+pwsh -NoProfile -File .\scripts\Preview.ps1 -Smoke
+.\apps\backend\.venv\Scripts\python.exe .\evaluation\release.py
+```
+
+The [symbol smoke checks](evaluation/release-checks.json) located 88 of 120 sampled definitions within five results using names alone. Click scored 40/40, Ky 9/40 and Axios 39/40. Of the Ky samples, 35 had names occurring more than five times in the sampled files. These mechanical checks are separate from the human evaluation plan. Keep this build on loopback. Live credentials, container startup, independent adjudication and a hosted release have not been verified.
 
 ### Local retrieval comparison
 

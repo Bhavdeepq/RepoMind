@@ -113,6 +113,15 @@ if __name__ == "__main__":
             revision="1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
             allow_patterns=["tokenizer.json", "onnx/model_quint8_avx2.onnx"],
         )
+        snapshot_download(
+            "cross-encoder/nli-deberta-v3-xsmall",
+            revision="a150876415327c80daeff35ca6f68f5ed8cf5c24",
+            allow_patterns=[
+                "tokenizer.json",
+                "config.json",
+                "onnx/model_quint8_avx2.onnx",
+            ],
+        )
         for name, revision in (EMBED, RERANK, CODE):
             snapshot_download(
                 name,

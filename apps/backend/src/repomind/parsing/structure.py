@@ -67,7 +67,7 @@ def chunks(data, anchors, breaks):
 
 def analyze(language, source):
     raw = source.encode()
-    symbols, imports = [], []
+    symbols, imports, calls = [], [], []
     anchors, breaks = set(), set()
     status = "text"
     if language in GRAMMARS:
@@ -113,6 +113,20 @@ def analyze(language, source):
                         "endByte": decl.end_byte,
                     }
                 )
+            if node.type in {"call", "call_expression", "new_expression"} and prefix:
+                callee = node.child_by_field_name("function") or node.child_by_field_name(
+                    "constructor"
+                )
+                if callee and callee.end_byte - callee.start_byte <= 200:
+                    calls.append(
+                        {
+                            "caller": prefix,
+                            "callee": callee.text.decode(),
+                            "line": node.start_point.row + 1,
+                        }
+                    )
+                if len(calls) > 12000:
+                    raise ValueError("Call budget exceeded")
             if node.type in IMPORTS:
                 imports.append(
                     {
@@ -131,6 +145,7 @@ def analyze(language, source):
         "status": status,
         "symbols": symbols,
         "imports": imports,
+        "calls": calls,
         "chunks": chunks(raw, anchors, breaks),
     }
 

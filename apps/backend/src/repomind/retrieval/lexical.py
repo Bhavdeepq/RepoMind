@@ -47,6 +47,7 @@ def search(db, job, request):
         raise HTTPException(409, "Build the vector index for this revision first.")
     semantic = {}
     identifiers = {s.strip("?!,.:;'\"()[]`") for s in request.query.casefold().split()}
+    frames = {p.casefold(): int(n) for p, n in re.findall(r"([^\s:]+):(\d{1,8})\b", request.query)}
     hits = []
     freq = Counter()
     count = length = 0
@@ -70,7 +71,10 @@ def search(db, job, request):
             if not matches and count - 1 not in (vectors or {}):
                 continue
             freq.update(matches.keys())
-            exact = bool(name and name.casefold() in identifiers)
+            frame = frames.get(row.path.casefold(), 0)
+            exact = (
+                2 if start <= frame <= end else int(bool(name and name.casefold() in identifiers))
+            )
             cite = {
                 "file": row.id,
                 "path": row.path,
@@ -100,7 +104,7 @@ def search(db, job, request):
             for w, tf in matches.items()
         )
         declaration = cite["path"].endswith((".d.ts", ".d.cts", ".d.mts", ".pyi"))
-        return exact, exact and not declaration, score
+        return exact, cite["path"].casefold() in identifiers, exact and not declaration, score
 
     hits.sort(key=rank, reverse=True)
     if vectors is None:

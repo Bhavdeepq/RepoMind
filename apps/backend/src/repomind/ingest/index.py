@@ -17,7 +17,7 @@ from repomind.ingest.github import Rejected, Target, fetch
 from repomind.parsing.runner import parse_batch
 from repomind.storage.db import scope
 
-PIPELINE = "ast-2:" + ",".join(
+PIPELINE = "ast-3:" + ",".join(
     version(pkg)
     for pkg in (
         "tree-sitter",

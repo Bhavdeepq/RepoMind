@@ -153,6 +153,12 @@ def test_retention_and_cold_build_equivalence(desktop):
         jobs.append(job)
     assert c.get(f"{API}/{jobs[0]}/files").status_code == 404
     assert len(c.get(f"{API}/{jobs[1]}/files").json()) == 2
+    frame = c.post(
+        f"{API}/{jobs[1]}/search",
+        headers={"Origin": ORIGIN, "X-RepoMind-Local": "1"},
+        json={"query": "stable.py:1 new.ts"},
+    )
+    assert frame.json()["results"][0]["path"] == "stable.py"
     diff = c.post(
         f"{API}/{jobs[-1]}/ask",
         headers={"Origin": ORIGIN, "X-RepoMind-Local": "1"},

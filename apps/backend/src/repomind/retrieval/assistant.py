@@ -17,12 +17,15 @@ from sqlalchemy import text
 from repomind.ingest.index import local_db
 from repomind.retrieval.lexical import Search, search
 from repomind.retrieval.local import infer
+from repomind.retrieval.symbols import evidence
 
 
 class Question(BaseModel):
     query: str = Field(min_length=1, max_length=384, pattern=r"\S")
     previous: str = Field(default="", max_length=120)
-    mode: Literal["auto", "explain", "debug", "docs", "tests", "impact", "compare"] = "explain"
+    mode: Literal["auto", "explain", "debug", "docs", "tests", "impact", "calls", "compare"] = (
+        "explain"
+    )
     base: UUID | None = None
 
 
@@ -160,6 +163,18 @@ def prepare(engine, owner, job, q):
         first = hits[0]
         symbol = first["symbol"]
         anchor = bool(symbol and symbol.casefold() in query.casefold())
+        same = [h for h in hits if h["symbol"] == symbol]
+        if (
+            anchor
+            and len(same) > 1
+            and first["path"] not in query
+            and q.mode in ("calls", "impact", "explain")
+        ):
+            return {
+                "results": same,
+                "route": "ambiguous symbol",
+                "draft": f"Multiple declarations of {symbol}. Include the path and line, for example {first['path']}:{first['start']} {symbol}.",
+            }, None
         if (
             anchor
             and q.mode == "explain"
@@ -172,6 +187,18 @@ def prepare(engine, owner, job, q):
             }, None
         repo = db.scalar(text("SELECT repository FROM public_runs WHERE id=:job"), {"job": job})
         edges = graph(db, job, first, repo)
+        calls = evidence(db, job, first, repo, resolve) if symbol else []
+        if q.mode == "calls":
+            lines = [
+                f"{e['hops']} hop(s) · {e['path']} · {e['symbol']} → {e['target']}" for e in calls
+            ]
+            return {
+                "results": [first],
+                "edges": calls,
+                "route": "Symbol graph",
+                "draft": f"Static call candidates for {symbol or first['path']}\n"
+                + ("\n".join(lines) or "No unambiguous calls resolved. Try a qualified symbol."),
+            }, None
         if q.mode == "impact":
             incoming = [
                 f"{edge['hops']} hop(s) · {edge['path']} → {edge['target']}"
@@ -187,7 +214,7 @@ def prepare(engine, owner, job, q):
                 "draft": draft,
                 "route": "Static import graph",
                 "results": [first],
-                "edges": edges,
+                "edges": calls + edges,
             }, None
         # Reserve a slot for a second-hop link when one exists.
         second = next((e for e in edges if e["hops"] == 2), None)
@@ -198,12 +225,12 @@ def prepare(engine, owner, job, q):
             novel = [h for h in extra["results"] if h not in candidates]
             if novel:
                 candidates = candidates[:4] + novel[:2]
-        candidates += links
+        candidates += calls[:2] + links[: max(1, 3 - len(calls))]
         docs = [f"{h['path']} L{h['start']} {h['symbol']} {h['snippet']}" for h in candidates]
         return {
             "results": candidates,
             "retrieval": retrieval["method"],
-            "edges": edges,
+            "edges": calls + edges,
             "route": "BM25 + imports + Qwen embeddings + BGE + Qwen Coder",
         }, dict(query=query, docs=docs, mode=q.mode, anchor=anchor)
 
@@ -226,12 +253,14 @@ def complete(data, payload):
             data["route"] = "Source excerpt · BM25 + Qwen + BGE"
         elif reply.get("truncated"):
             reply["draft"] += "\n[Draft cut off at the local token limit.]"
-        return {**data, **reply, "results": chosen}
+        return {**data, **reply, "results": chosen, "provider": "local-models"}
     except (OSError, ValueError, RuntimeError, KeyError):
         return {
             **data,
             "route": "source fallback",
-            "draft": "Local models busy or unavailable. Inspect the matching source below.",
+            "provider": "extractive",
+            "draft": "Local model unavailable. Source excerpt [1]\n"
+            + data["results"][0]["snippet"],
         }
 
 

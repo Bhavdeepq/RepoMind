@@ -6,8 +6,10 @@ import re
 from sqlalchemy import text
 
 from repomind.ingest.index import local_db
+from repomind.retrieval.claims import assess
 
 ROUTES = (
+    ("calls", r"\b(calls?|callers?|callees?)\b"),
     ("tests", r"\b(?:write|draft|generate|create)\b.{0,35}\btests?\b"),
     ("docs", r"\b(?:write|draft|generate|create)\b.{0,35}\b(?:docs|documentation|readme)\b"),
     ("impact", r"\b(?:impact|affected|depends on|imports|breaks if)\b"),
@@ -60,6 +62,10 @@ def review(engine, owner, job, task, result):
                 if not valid:
                     return False
     if result.get("outputTokens"):
+        try:
+            result["assessment"] = assess(result)
+        except Exception:
+            result["assessment"] = "Semantic check failed. Review the draft manually."
         draft = result["draft"]
         if any(
             int(index) > len(result["results"]) or int(index) == 0
@@ -75,5 +81,12 @@ def review(engine, owner, job, task, result):
                         "Draft failed Python syntax validation. Check the source before retrying."
                     )
                     break
+    result["steps"] = [
+        "plan",
+        "retrieve",
+        "trace" if result.get("edges") else "select",
+        result.get("provider", "direct"),
+        "check source",
+    ]
     result["verifiedRefs"] = len({r["evidenceId"] for r in refs})
     return True

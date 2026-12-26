@@ -1,0 +1,23 @@
+[
+  {
+    "repository": "pallets/click",
+    "head": "433aba86a63681012bf7173a8881d3aca0ecc9e8",
+    "vectors": 4721,
+    "generatedLookups": 40,
+    "expectedLocationInTop5": 40
+  },
+  {
+    "repository": "sindresorhus/ky",
+    "head": "1feef4d0774c3704a5bf1e36f3c9f4e10367b72a",
+    "vectors": 3194,
+    "generatedLookups": 40,
+    "expectedLocationInTop5": 9
+  },
+  {
+    "repository": "axios/axios",
+    "head": "c044b62edc4eca49a19928a12cd480d706054e9f",
+    "vectors": 6957,
+    "generatedLookups": 40,
+    "expectedLocationInTop5": 39
+  }
+]

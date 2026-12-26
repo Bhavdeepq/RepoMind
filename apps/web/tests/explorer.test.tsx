@@ -125,6 +125,36 @@ test("local answer links to a pinned file line", async () => {
   expect(screen.getByRole("link", { name: "L3" })).toBeTruthy();
 });
 
+test("opt-in answers resume only in the selected revision and can be cleared", async () => {
+  sessionStorage.clear();
+  mount([job]);
+  await screen.findByTitle("function · hello");
+  document.querySelector("dialog")!.setAttribute("open", "");
+  fireEvent.click(screen.getByLabelText(/Keep last 6/));
+  fireEvent.change(screen.getByLabelText("Task"), {
+    target: { value: "auto" },
+  });
+  fireEvent.change(screen.getByLabelText("Search code"), {
+    target: { value: "where is hello?" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+  await screen.findByText("Matched source");
+  cleanup();
+  mount([{ ...job, id: "other" }]);
+  await screen.findByTitle("function · hello");
+  expect(screen.queryByLabelText("Resume question")).toBeNull();
+  cleanup();
+  mount([job]);
+  await screen.findByTitle("function · hello");
+  document.querySelector("dialog")!.setAttribute("open", "");
+  fireEvent.change(screen.getByLabelText("Resume question"), {
+    target: { value: "0" },
+  });
+  expect(screen.getByText("Matched source")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText(/Keep last 6/));
+  expect(sessionStorage.length).toBe(0);
+});
+
 test("filters paths and jumps to a symbol and an import at the pinned revision", async () => {
   mount([job]);
   fireEvent.click(await screen.findByTitle("function · hello"));
