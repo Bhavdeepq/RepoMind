@@ -59,11 +59,18 @@ def check_vectors():
             client.delete_collection(name)
 
 
-if __name__ == "__main__":
-    from repomind.jobs.celery import app
+def check_broker(queue="celery"):
+    from repomind.jobs.celery import delivery
 
+    nonce = uuid4().hex
+    with Redis.from_url(os.environ["REDIS_BROKER_URL"]) as client:
+        delivery.apply_async(args=[nonce], queue=queue)
+        assert client.blpop("probe:" + nonce, timeout=15), "No worker receipt"
+
+
+if __name__ == "__main__":
     assert Redis.from_url(os.environ["REDIS_BROKER_URL"]).ping()
     check_graph()
     check_vectors()
-    assert app.control.ping(timeout=5), "Celery worker not responding"
+    check_broker()
     print("Redis, Celery, Neo4j and Qdrant OK")
