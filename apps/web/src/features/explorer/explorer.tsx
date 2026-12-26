@@ -14,6 +14,7 @@ import {
   LoaderCircle,
   Plus,
   RefreshCw,
+  Trash2,
   Search,
   X,
 } from "lucide-react";
@@ -57,24 +58,33 @@ type Source = {
     status: string;
   };
 };
-const root = "/public/indexes";
+type Action =
+  | { repository: string; commit?: string | null }
+  | { cancel: string }
+  | { remove: string };
 const busy = (job: Job) =>
   ["queued", "fetching", "parsing"].includes(job.state);
 
-async function change(
-  input: { repository: string; commit?: string | null } | { cancel: string },
-) {
+async function change(input: Action, root: string, csrf?: string) {
   const cancel = "cancel" in input;
+  const remove = "remove" in input;
   const response = await fetch(
-    "/api/v1" + root + (cancel ? "/" + input.cancel + "/cancel" : ""),
+    "/api/v1" +
+      root +
+      (cancel
+        ? "/" + input.cancel + "/cancel"
+        : remove
+          ? "/" + input.remove
+          : ""),
     {
-      method: "POST",
+      method: remove ? "DELETE" : "POST",
       headers: {
         "Content-Type": "application/json",
         "Idempotency-Key": crypto.randomUUID(),
         "X-RepoMind-Local": "1",
+        ...(csrf ? { "X-CSRF-Token": csrf } : {}),
       },
-      body: cancel ? undefined : JSON.stringify(input),
+      body: cancel || remove ? undefined : JSON.stringify(input),
     },
   );
   const result = await response.json();
@@ -87,7 +97,11 @@ async function change(
   return result.id as string;
 }
 
-export function Explorer() {
+export function Explorer({
+  personal,
+}: { personal?: { login: string; csrfToken: string } } = {}) {
+  const root = personal ? "/workspace/indexes" : "/public/indexes";
+  const scope = personal?.login ?? null;
   const [chosen, choose] = useState("");
   const [pending, track] = useState("");
   const [dismissed, dismiss] = useState("");
@@ -96,20 +110,23 @@ export function Explorer() {
   const modal = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
   const jobs = useQuery({
-    queryKey: ["indexes"],
+    queryKey: ["indexes", scope],
     queryFn: () => read<Job[]>(root),
     refetchInterval: (query) => (query.state.data?.some(busy) ? 1000 : 10000),
   });
   const action = useMutation({
-    mutationFn: change,
+    mutationFn: (input: Action) => change(input, root, personal?.csrfToken),
     onSuccess: (id, input) => {
-      if (!("cancel" in input)) {
+      if ("remove" in input) {
+        choose("");
+        track("");
+      } else if (!("cancel" in input)) {
         track(id);
         modal.current?.close();
         edit("");
         pin("");
       }
-      client.invalidateQueries({ queryKey: ["indexes"] });
+      client.invalidateQueries({ queryKey: ["indexes", scope] });
     },
   });
   const all = jobs.data ?? [];
@@ -148,7 +165,9 @@ export function Explorer() {
           <Layers size={25} /> RepoMind
         </Link>
         <ChevronRight className="crumb" size={15} />
-        <span className="desk">Public explorer</span>
+        <span className="desk">
+          {personal ? personal.login + " · Workspace" : "Public explorer"}
+        </span>
         <div className="tools">
           {shown && (
             <select
@@ -178,6 +197,31 @@ export function Explorer() {
               onClick={() => action.mutate({ repository: shown.repository })}
             >
               <RefreshCw size={16} />
+            </button>
+          )}
+          {shown && (
+            <button
+              className="outline"
+              title="Delete local revision"
+              aria-label="Delete local revision"
+              disabled={
+                action.isPending ||
+                all.some((j) => busy(j) && j.repository === shown.repository)
+              }
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Delete all local copies of " +
+                      shown.repository +
+                      " at " +
+                      shown.sha?.slice(0, 8) +
+                      " from this index? This cannot be undone.",
+                  )
+                )
+                  action.mutate({ remove: shown.id });
+              }}
+            >
+              <Trash2 size={16} />
             </button>
           )}
           <button className="primary" onClick={open}>
@@ -230,8 +274,13 @@ export function Explorer() {
           )}
         </div>
       )}
-      {shown ? (
-        <Workspace key={shown.id} run={shown} />
+      {shown && !jobs.isError ? (
+        <Workspace
+          key={shown.id}
+          run={shown}
+          root={root}
+          csrf={personal?.csrfToken}
+        />
       ) : (
         <section className="empty">
           <BookOpen size={36} />
@@ -262,8 +311,11 @@ export function Explorer() {
         <span className="eyebrow">Local index</span>
         <h2 id="import-title">Import from GitHub</h2>
         <p>
-          Public repositories only. Source stays in this local database and is
-          visible to users of this device.
+          Public repositories only.{" "}
+          {personal
+            ? "This index belongs to your workspace."
+            : "This index is shared on this device."}{" "}
+          Each repository keeps its three most recently indexed commits.
         </p>
         <form
           onSubmit={(e) => {
@@ -303,7 +355,44 @@ export function Explorer() {
   );
 }
 
-function Workspace({ run }: { run: Job }) {
+type Hit = {
+  file: string;
+  path: string;
+  start: number;
+  end: number;
+  snippet: string;
+  evidenceId: string;
+  url: string;
+};
+function Workspace({
+  run,
+  root,
+  csrf,
+}: {
+  run: Job;
+  root: string;
+  csrf?: string;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [citation, select] = useState({ line: 1, n: 0 });
+  const lookup = useMutation({
+    mutationFn: async (query: string) => {
+      const response = await fetch(
+        "/api/v1" + root + "/" + run.id + "/search",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-RepoMind-Local": "1",
+            ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+          },
+          body: JSON.stringify({ query }),
+        },
+      );
+      if (!response.ok) throw new Error("Search unavailable");
+      return (await response.json()).results as Hit[];
+    },
+  });
   const [path, setPath] = useState("");
   const [query, search] = useState("");
   const [tab, show] = useState("Files");
@@ -331,6 +420,69 @@ function Workspace({ run }: { run: Job }) {
   return (
     <>
       <div className="facts">
+        <button
+          className="search-trigger"
+          onClick={() => dialog.current?.showModal()}
+        >
+          <Search size={15} /> Search code
+        </button>
+        <dialog
+          ref={dialog}
+          aria-labelledby="search-title"
+          className="code-search"
+        >
+          <button
+            className="close"
+            aria-label="Close search"
+            onClick={() => dialog.current?.close()}
+          >
+            <X size={18} />
+          </button>
+          <h2 id="search-title">Search {run.repository}</h2>
+          <p>Keyword and symbol matches · {run.sha?.slice(0, 8)}</p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const q = String(new FormData(e.currentTarget).get("q")).trim();
+              if (q) lookup.mutate(q);
+            }}
+          >
+            <input
+              name="q"
+              aria-label="Search code"
+              placeholder="Enter a symbol or keywords"
+              maxLength={512}
+              required
+            />
+            <button className="primary" disabled={lookup.isPending}>
+              {lookup.isPending ? "Searching…" : "Search"}
+            </button>
+          </form>
+          {lookup.isError && (
+            <p role="alert">Could not search this revision.</p>
+          )}
+          {lookup.data?.length === 0 && (
+            <p>No matching source found in this revision.</p>
+          )}
+          {lookup.data?.map((hit) => (
+            <article key={hit.evidenceId}>
+              <button
+                onClick={() => {
+                  select({ line: hit.start, n: citation.n + 1 });
+                  setPath(hit.file);
+                  show("Source");
+                  dialog.current?.close();
+                }}
+              >
+                {hit.path} · L{hit.start}–{hit.end}
+                <pre>{hit.snippet}</pre>
+              </button>
+              <a href={hit.url} target="_blank" rel="noreferrer">
+                View on GitHub ↗
+              </a>
+            </article>
+          ))}
+        </dialog>
         <span className="success">● Indexed</span>
         <span>{s.files} files</span>
         <span>{s.symbols.toLocaleString("en-US")} symbols</span>
@@ -393,6 +545,7 @@ function Workspace({ run }: { run: Job }) {
                       aria-pressed={f === file}
                       title={f.path}
                       onClick={() => {
+                        select({ line: 1, n: citation.n + 1 });
                         setPath(f.id);
                         show("Source");
                       }}
@@ -407,7 +560,8 @@ function Workspace({ run }: { run: Job }) {
         </aside>
         {content.data ? (
           <DocumentPane
-            key={file.id}
+            key={file.id + ":" + citation.n}
+            initial={citation.line}
             doc={content.data}
             repo={run.repository}
             jump={() => show("Source")}
@@ -423,15 +577,17 @@ function Workspace({ run }: { run: Job }) {
 }
 
 function DocumentPane({
+  initial,
   doc,
   repo,
   jump,
 }: {
+  initial: number;
   doc: Source;
   repo: string;
   jump: () => void;
 }) {
-  const [line, go] = useState(1);
+  const [line, go] = useState(initial);
   const [filter, find] = useState("");
   const items = doc.analysis.symbols.filter((s) =>
     s.name.toLowerCase().includes(filter.toLowerCase()),

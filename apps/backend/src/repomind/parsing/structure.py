@@ -136,5 +136,16 @@ def analyze(language, source):
 
 
 if __name__ == "__main__":
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from limits import isolate
+
+    isolate()
+    written = 0
     for request in sys.stdin.buffer:
-        print(json.dumps(analyze(*json.loads(request))), flush=True)
+        line = json.dumps(analyze(*json.loads(request)))
+        written += len(line)
+        if written > 16 * 1024 * 1024:
+            raise ValueError("Too many parse results")
+        print(line, flush=True)

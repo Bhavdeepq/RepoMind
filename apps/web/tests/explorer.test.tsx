@@ -31,7 +31,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function mount(runs: object[]) {
+function mount(
+  runs: object[],
+  personal?: { login: string; csrfToken: string },
+) {
   const request = vi.fn(async (url: string, options: RequestInit) => {
     if (options.method === "POST") return Response.json({ id: "new" });
     if (url.endsWith("/files")) return Response.json([file]);
@@ -51,11 +54,37 @@ function mount(runs: object[]) {
   vi.stubGlobal("fetch", request);
   render(
     <Providers>
-      <Explorer />
+      <Explorer personal={personal} />
     </Providers>,
   );
   return request;
 }
+
+test("workspace deletion needs explicit confirmation and a scoped CSRF token", async () => {
+  const request = mount([job], { login: "user", csrfToken: "csrf" });
+  const confirm = vi
+    .spyOn(window, "confirm")
+    .mockReturnValueOnce(false)
+    .mockReturnValueOnce(true);
+  const remove = await screen.findByRole("button", {
+    name: "Delete local revision",
+  });
+  fireEvent.click(remove);
+  expect(request.mock.calls.some(([, opts]) => opts.method === "DELETE")).toBe(
+    false,
+  );
+  fireEvent.click(remove);
+  expect(confirm).toHaveBeenCalledTimes(2);
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith(
+      "/api/v1/workspace/indexes/ready",
+      expect.objectContaining({
+        method: "DELETE",
+        headers: expect.objectContaining({ "X-CSRF-Token": "csrf" }),
+      }),
+    ),
+  );
+});
 
 test("filters paths and jumps to a symbol and an import at the pinned revision", async () => {
   mount([job]);

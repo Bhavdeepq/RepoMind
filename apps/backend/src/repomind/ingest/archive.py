@@ -1,6 +1,7 @@
 """Bound archive expansion before inspecting any tar metadata. No filesystem extraction."""
 
 import gzip
+import hashlib
 import io
 import re
 import tarfile
@@ -97,6 +98,7 @@ def unpack(snapshot: Snapshot, checkpoint):
     sources = {}
     rules = {}
     seen = set()
+    remaining = dict(snapshot.blobs or {})
     with tarfile.open(mode="r:", fileobj=io.BytesIO(expanded)) as tar:
         if tar.pax_headers.get("comment") != snapshot.commit:
             raise Rejected("Archive commit identity mismatch.")
@@ -126,6 +128,17 @@ def unpack(snapshot: Snapshot, checkpoint):
                 skipped["link or special"] += 1
                 continue
             path = "/".join(parts[1:])
+            if snapshot.blobs is not None:
+                expected = remaining.pop(path, None)
+                if not expected or expected[1] != member.size:
+                    raise Rejected("Archive differs from Git tree.")
+                # Git's object identifier covers the type, length and original bytes.
+                digest = hashlib.sha1(f"blob {member.size}\0".encode(), usedforsecurity=False)
+                with tar.extractfile(member) as blob:
+                    while piece := blob.read(65536):
+                        digest.update(piece)
+                if digest.hexdigest() != expected[0]:
+                    raise Rejected("Git blob identity mismatch.")
             if parts[-1] == ".gitignore" and member.size > 16384:
                 raise Rejected("Ignore rules exceed the supported limit.")
             if member.size < 0 or member.size > MIB:
@@ -159,6 +172,8 @@ def unpack(snapshot: Snapshot, checkpoint):
                     skipped["encoding"] += 1
                     continue
                 sources[path] = (language, data)
+    if remaining:
+        raise Rejected("Archive is missing files from the Git tree.")
     for index, path in enumerate(list(sources)):
         if index % 100 == 0:
             checkpoint()

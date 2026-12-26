@@ -1,4 +1,4 @@
-"""Transactional, local-only source generations. No user grants or shared cache."""
+"""Transactional public snapshots, scoped to a personal workspace or shared desktop."""
 
 import hashlib
 import logging
@@ -15,8 +15,9 @@ from sqlalchemy import text
 from repomind.ingest.archive import unpack
 from repomind.ingest.github import Rejected, Target, fetch
 from repomind.parsing.runner import parse_batch
+from repomind.storage.db import scope
 
-PIPELINE = "ast-1:" + ",".join(
+PIPELINE = "ast-2:" + ",".join(
     version(pkg)
     for pkg in (
         "tree-sitter",
@@ -30,23 +31,40 @@ ACTIVE = "state in ('queued','fetching','parsing')"
 
 
 @contextmanager
-def local_db(engine):
+def local_db(engine, owner=None):
     with engine.begin() as db:
-        db.execute(text("SET LOCAL app.public_local='on'"))
+        if owner is None:
+            db.execute(text("SET LOCAL app.public_local='on'"))
+        else:
+            scope(db, owner)
         yield db
 
 
-def expire(db):
+def prune(db, repository):
+    # At most two snapshots for each of the three most recently used commits.
     db.execute(
-        text(f"""UPDATE public_runs SET state='failed',error='Worker interrupted. Retry this import.'
-        WHERE {ACTIVE} AND heartbeat < now()-interval '5 minutes'""")
+        text("""
+        WITH ranked AS (
+          SELECT id, row_number() OVER (PARTITION BY sha ORDER BY created_at DESC) AS copy,
+            max(created_at) OVER (PARTITION BY sha) AS latest
+          FROM public_runs WHERE repository=:repo AND state='ready'
+        ), versions AS (
+          SELECT id,copy,dense_rank() OVER (ORDER BY latest DESC) AS rev FROM ranked
+        )
+        DELETE FROM public_runs WHERE id IN (
+          SELECT id FROM versions WHERE rev>3 OR copy>2
+          UNION ALL
+          (SELECT id FROM public_runs WHERE repository=:repo
+           AND state IN ('failed','cancelled') ORDER BY created_at DESC OFFSET 10)
+        )"""),
+        {"repo": repository},
     )
 
 
-def enqueue(engine, target: Target, request_id: UUID):
-    with local_db(engine) as db:
+def enqueue(engine, target: Target, request_id: UUID, owner=None):
+    with local_db(engine, owner) as db:
         db.execute(text("SELECT pg_advisory_xact_lock(72508912)"))
-        expire(db)
+        prune(db, target.repository)
         old = (
             db.execute(text("SELECT * FROM public_runs WHERE request_id=:key"), {"key": request_id})
             .mappings()
@@ -64,13 +82,14 @@ def enqueue(engine, target: Target, request_id: UUID):
         if db.scalar(text(f"SELECT count(*) FROM public_runs WHERE {ACTIVE}")) >= 2:
             raise HTTPException(429, "Two imports are already running.")
         job = db.scalar(
-            text("""INSERT INTO public_runs(request_id,repository,requested_sha,pipeline)
-            VALUES (:key,:name,:sha,:pipeline) RETURNING id"""),
+            text("""INSERT INTO public_runs(request_id,repository,requested_sha,pipeline,owner_id)
+            VALUES (:key,:name,:sha,:pipeline,:owner) RETURNING id"""),
             {
                 "key": request_id,
                 "name": target.repository,
                 "sha": target.commit,
                 "pipeline": PIPELINE,
+                "owner": owner,
             },
         )
         return job, True
@@ -80,19 +99,37 @@ class Cancelled(Exception):
     pass
 
 
-def update(engine, job, stage, **values):
-    with local_db(engine) as db:
+def claim(engine, job, owner=None):
+    with local_db(engine, owner) as db:
+        return db.scalar(
+            text("""
+            UPDATE public_runs SET
+              state=CASE WHEN attempt>=3 THEN 'failed' ELSE 'fetching' END,
+              error=CASE WHEN attempt>=3 THEN 'Worker interrupted three times. Retry.' END,
+              heartbeat=now(), processed=0,total=0,reused=0,attempt=attempt+1
+            WHERE id=:id AND (state='queued' OR
+              (state IN ('fetching','parsing') AND heartbeat<now()-interval '2 minutes'))
+            RETURNING attempt"""),
+            {"id": job},
+        )
+
+
+def update(engine, job, stage, owner, attempt, **values):
+    with local_db(engine, owner) as db:
         fields = ", ".join(f"{key}=:{key}" for key in ("state", *values))
-        expected = "state='queued'" if stage == "fetching" else ACTIVE
+        expected = f"{ACTIVE} AND attempt=:attempt"
         if not db.execute(
             text(f"""UPDATE public_runs SET heartbeat=now(), {fields}
                     WHERE id=:id AND {expected}"""),
-            {"id": job, "state": stage, **values},
+            {"id": job, "state": stage, "attempt": attempt, **values},
         ).rowcount:
             raise Cancelled
 
 
-def build(engine, job, target, download=fetch):
+def build(engine, job, target, download=fetch, owner=None):
+    attempt = claim(engine, job, owner)
+    if not attempt or attempt > 3:
+        return
     started = last = time.monotonic()
 
     def checkpoint():
@@ -101,26 +138,30 @@ def build(engine, job, target, download=fetch):
         if now - started > 900:
             raise Rejected("Indexing deadline exceeded.")
         if now - last > 1:
-            with local_db(engine) as db:
+            with local_db(engine, owner) as db:
                 if not db.scalar(
-                    text(f"SELECT 1 FROM public_runs WHERE id=:id AND {ACTIVE}"), {"id": job}
+                    text(
+                        f"UPDATE public_runs SET heartbeat=now() WHERE id=:id AND {ACTIVE} AND attempt=:attempt RETURNING 1"
+                    ),
+                    {"id": job, "attempt": attempt},
                 ):
                     raise Cancelled
             last = now
 
     try:
-        update(engine, job, "fetching")
         snapshot = download(target, checkpoint)
         sources, skipped = unpack(snapshot, checkpoint)
         update(
             engine,
             job,
             "parsing",
+            owner,
+            attempt,
             total=len(sources),
             sha=snapshot.commit,
             github_id=snapshot.repo_id,
         )
-        with local_db(engine) as db:
+        with local_db(engine, owner) as db:
             previous = db.scalar(
                 text("""SELECT id FROM public_runs WHERE state='ready'
                 AND github_id=:gh AND repository=:name AND pipeline=:pipeline
@@ -161,15 +202,19 @@ def build(engine, job, target, download=fetch):
                 engine,
                 job,
                 "parsing",
+                owner,
+                attempt,
                 processed=i + len(batch) + len(unchanged),
                 reused=len(unchanged),
             )
         checkpoint()
         # Lock once for final publication. A cancelled build cannot commit files.
-        with local_db(engine) as db:
+        with local_db(engine, owner) as db:
             if not db.scalar(
-                text("SELECT 1 FROM public_runs WHERE id=:id AND state='parsing' FOR UPDATE"),
-                {"id": job},
+                text(
+                    "SELECT 1 FROM public_runs WHERE id=:id AND state='parsing' AND attempt=:attempt FOR UPDATE"
+                ),
+                {"id": job, "attempt": attempt},
             ):
                 raise Cancelled
             if unchanged:
@@ -202,6 +247,8 @@ def build(engine, job, target, download=fetch):
             summary = {
                 **counts,
                 "skipped": skipped,
+                "tree": snapshot.tree_id,
+                "verifiedBlobs": len(snapshot.blobs or {}),
                 "languages": dict(Counter(lang for lang, _ in sources.values())),
             }
             db.execute(
@@ -209,6 +256,7 @@ def build(engine, job, target, download=fetch):
               summary=:summary, heartbeat=now() WHERE id=:id"""),
                 {"id": job, "summary": Jsonb(summary), "n": len(unchanged)},
             )
+            prune(db, target.repository)
     except Cancelled:
         return
     except Exception as exc:
@@ -219,6 +267,6 @@ def build(engine, job, target, download=fetch):
             else "Download or parsing failed. Check access and retry."
         )
         try:
-            update(engine, job, "failed", error=message)
+            update(engine, job, "failed", owner, attempt, error=message)
         except Cancelled:
             pass

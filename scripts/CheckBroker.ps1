@@ -26,9 +26,12 @@ try {
     $env:PYTHONPATH = "$root\apps\backend\src"
     Start-Sleep -Seconds 2
     if ($process.HasExited) { Get-Content "$probe\error.log"; throw 'Redis did not start' }
+    $password = (Get-Content "$tools\app.pw").Trim()
+    $env:DATABASE_URL = "postgresql+psycopg://repomind_app:${password}@127.0.0.1:55432/repomind_verify"
     & apps/backend/.venv/Scripts/python.exe apps/backend/check_broker.py
 } finally {
     if (-not $process.HasExited) { Stop-Process -InputObject $process }
+    Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
     Remove-Item Env:REDIS_BROKER_URL -ErrorAction SilentlyContinue
     Set-Content -LiteralPath "$probe\probe.conf" -Value '# probe complete'
 }

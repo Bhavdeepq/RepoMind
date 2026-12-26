@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     github_client_secret: SecretStr = SecretStr("")
     auth_limit: int = 30
     local_public_index: bool = False
+    index_worker: bool = False
 
     @model_validator(mode="after")
     def validate_settings(self):

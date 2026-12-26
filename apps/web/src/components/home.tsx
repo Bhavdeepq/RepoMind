@@ -95,7 +95,7 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
         </p>
       )}
       {dashboard && signedIn ? (
-        <Access user={signedIn} />
+        <Access user={signedIn} local={health.data?.localPublicIndex} />
       ) : (
         <main className="wrap">
           <section className="hero">

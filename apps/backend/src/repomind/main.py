@@ -1,8 +1,9 @@
 import logging
 import uuid
 from contextlib import asynccontextmanager
+from threading import Event, Thread
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine
@@ -10,8 +11,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 
 from repomind.api.auth import router
+from repomind.api.public import desktop, personal
 from repomind.api.public import router as public_router
 from repomind.github.client import GitHub
+from repomind.jobs.indexer import serve
 from repomind.settings import Settings
 from repomind.storage.db import ready
 
@@ -28,9 +31,19 @@ def create_app(settings: Settings | None = None, transport=None):
 
     @asynccontextmanager
     async def lifespan(_app):
-        yield
-        github.http.close()
-        engine.dispose()
+        stop = Event()
+        worker = None
+        if cfg.local_public_index and cfg.index_worker:
+            worker = Thread(target=serve, args=(engine, stop), daemon=True, name="index-worker")
+            worker.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            if worker:
+                worker.join(timeout=2)
+            github.http.close()
+            engine.dispose()
 
     app = FastAPI(
         title="RepoMind",
@@ -43,7 +56,10 @@ def create_app(settings: Settings | None = None, transport=None):
     app.state.config, app.state.engine, app.state.github = cfg, engine, github
     app.include_router(router, prefix="/api/v1")
     if cfg.local_public_index:
-        app.include_router(public_router, prefix="/api/v1")
+        app.include_router(public_router, prefix="/api/v1/public", dependencies=[Depends(desktop)])
+        app.include_router(
+            public_router, prefix="/api/v1/workspace", dependencies=[Depends(personal)]
+        )
 
     @app.middleware("http")
     async def headers(request: Request, call_next):

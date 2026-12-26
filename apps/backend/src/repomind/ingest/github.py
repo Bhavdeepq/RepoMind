@@ -36,6 +36,36 @@ class Snapshot:
     repo_id: int
     commit: str
     payload: bytes
+    tree_id: str | None = None
+    blobs: dict[str, tuple[str, int]] | None = None
+
+
+def manifest(tree_id, tree):
+    if (
+        not re.fullmatch("[0-9a-f]{40}", tree_id)
+        or tree.get("sha") != tree_id
+        or tree.get("truncated") is not False
+        or len(tree["tree"]) >= 12000
+    ):
+        raise Rejected("Git tree incomplete or too large.")
+    blobs = {}
+    seen = set()
+    for entry in tree["tree"]:
+        path = entry["path"]
+        if path in seen:
+            raise Rejected("Duplicate Git tree path.")
+        seen.add(path)
+        if entry["mode"] in ("040000", "120000", "160000"):
+            continue
+        if (
+            entry["mode"] not in ("100644", "100755")
+            or entry["type"] != "blob"
+            or not re.fullmatch("[0-9a-f]{40}", entry["sha"])
+            or entry["size"] < 0
+        ):
+            raise Rejected("Unsupported Git tree entry.")
+        blobs[path] = (entry["sha"], entry["size"])
+    return blobs
 
 
 def fetch(target: Target, checkpoint, transport=None) -> Snapshot:
@@ -76,10 +106,17 @@ def fetch(target: Target, checkpoint, transport=None) -> Snapshot:
             or type(metadata.get("id")) is not int
         ):
             raise Rejected("Only public GitHub repositories are supported.")
-        revision = json.loads(read(api + "/commits/" + (target.commit or "HEAD"), 6 * MIB))["sha"]
+        commit = json.loads(read(api + "/commits/" + (target.commit or "HEAD"), 6 * MIB))
+        revision = commit["sha"]
         if not re.fullmatch("[0-9a-f]{40}", revision) or (
             target.commit and revision != target.commit
         ):
             raise Rejected("Commit identity mismatch.")
+        tree_id = commit["commit"]["tree"]["sha"]
+        if not re.fullmatch("[0-9a-f]{40}", tree_id):
+            raise Rejected("Invalid Git tree.")
+        blobs = manifest(
+            tree_id, json.loads(read(api + "/git/trees/" + tree_id + "?recursive=1", 8 * MIB))
+        )
         payload = read(f"https://codeload.github.com/{repo}/tar.gz/{revision}", 32 * MIB)
-        return Snapshot(metadata["id"], revision, payload)
+        return Snapshot(metadata["id"], revision, payload, tree_id, blobs)

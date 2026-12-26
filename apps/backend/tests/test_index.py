@@ -143,7 +143,7 @@ def test_api_loopback_only():
 
 @pytest.mark.integration
 @pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="requires migrated database")
-def test_incremental_and_cancel(monkeypatch):
+def test_incremental_and_cancel():
     app = create_app(configured())
     engine = app.state.engine
     target = Target(repository="demo/" + uuid4().hex)
@@ -162,9 +162,6 @@ def test_incremental_and_cancel(monkeypatch):
             ).status_code
             == 403
         )
-        monkeypatch.setattr(
-            "repomind.api.public.build", lambda e, j, t: build(e, j, t, lambda *_: old)
-        )
         response = client.post(API, json=payload, headers=headers)
         assert response.status_code == 202
         first = response.json()["id"]
@@ -172,6 +169,8 @@ def test_incremental_and_cancel(monkeypatch):
         assert (
             client.post(API, json={"repository": "demo/other"}, headers=headers).status_code == 409
         )
+        assert client.get(f"{API}/{first}/files").status_code == 404
+        build(engine, first, target, lambda *_: old)
         old_files = client.get(f"{API}/{first}/files").json()
         assert len(old_files) == 2
         job, _ = enqueue(engine, target, uuid4())

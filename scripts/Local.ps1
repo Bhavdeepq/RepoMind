@@ -1,6 +1,6 @@
 #Requires -Version 7.3
 # Windows x64 development only. Never point the verification command at a shared DB.
-param([Parameter(Mandatory)][ValidateSet('Verify','Api','Web','Model','StopDatabase')][string]$Action)
+param([Parameter(Mandatory)][ValidateSet('Verify','Api','Web','Worker','Model','StopDatabase')][string]$Action, [switch]$SkipCompose)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = Split-Path $PSScriptRoot
@@ -75,8 +75,13 @@ uv sync --locked --python $python
 & .venv/Scripts/alembic.exe upgrade head
 & .venv/Scripts/alembic.exe current
 Remove-Item Env:MIGRATION_DATABASE_URL
+if ($Action -eq 'Worker') {
+    & .venv/Scripts/python.exe -m repomind.jobs.indexer
+    return
+}
 if ($Action -eq 'Api') {
     $env:LOCAL_PUBLIC_INDEX = 'true'
+    $env:INDEX_WORKER = 'true'
     & .venv/Scripts/uvicorn.exe repomind.main:create_app --factory --env-file "$root\.env" --host 127.0.0.1 --port 8000 --no-access-log
     return
 }
@@ -93,7 +98,9 @@ pnpm run typecheck
 pnpm run test
 pnpm run build
 Set-Location $root
-if (Test-Path "$tools\compose.exe") {
+if ($SkipCompose) {
+    Write-Host 'Compose validation deferred.'
+} elseif (Test-Path "$tools\compose.exe") {
     & "$tools\compose.exe" --profile checks config --quiet
 } elseif (Get-Command docker -ErrorAction SilentlyContinue) {
     docker compose --profile checks config --quiet

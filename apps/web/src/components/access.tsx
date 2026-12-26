@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { LockKeyhole, BookOpen } from "lucide-react";
@@ -9,7 +10,7 @@ import {
   type User,
 } from "@/lib/api";
 
-export function Access({ user }: { user: User }) {
+export function Access({ user, local }: { user: User; local?: boolean }) {
   const [page, setPage] = useState(1);
   const [selection, select] = useState<number>();
   const [repoPage, setRepoPage] = useState(1);
@@ -31,6 +32,11 @@ export function Access({ user }: { user: User }) {
     <main className="wrap dashboard">
       <p className="eyebrow">Personal workspace</p>
       <h1>{user.workspace.name}</h1>
+      {local && (
+        <Link className="primary" href="/workspace">
+          Open workspace index
+        </Link>
+      )}
       <p>
         Review repository access granted to the GitHub App. No source files are
         imported here.

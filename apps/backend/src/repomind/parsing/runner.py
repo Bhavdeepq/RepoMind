@@ -10,7 +10,8 @@ from repomind.ingest.github import Rejected
 def parse_batch(batch):
     """One bounded parser process per batch. No grant, DB password or repository paths."""
     process = subprocess.run(
-        [sys.executable, "-I", str(Path(__file__).with_name("structure.py"))],
+        [sys.executable, "-I", "-B", str(Path(__file__).with_name("structure.py"))],
+        cwd=Path(__file__).resolve().parent,
         input=b"".join(json.dumps(item).encode() + b"\n" for item in batch),
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,

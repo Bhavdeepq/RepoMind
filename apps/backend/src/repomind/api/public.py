@@ -1,16 +1,20 @@
-"""Opt-in desktop endpoints. No personal workspace or GitHub session is consulted."""
+"""Shared desktop and authenticated personal scopes both ingest public sources only."""
 
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from sqlalchemy import text
 
 from repomind.ingest.github import Target
-from repomind.ingest.index import ACTIVE, build, enqueue, expire, local_db
+from repomind.ingest.index import ACTIVE, enqueue, local_db
+from repomind.retrieval.lexical import Search, search
+from repomind.security.sessions import identity, require_csrf
+from repomind.storage.db import workspace
 
 
 def desktop(request: Request):
+    request.state.owner = None
     hosts = {"localhost", "127.0.0.1"}
     if (
         not request.app.state.config.local_public_index
@@ -28,13 +32,21 @@ def desktop(request: Request):
         raise HTTPException(403, "Local application origin required.")
 
 
-router = APIRouter(prefix="/public", dependencies=[Depends(desktop)])
+def personal(request: Request):
+    desktop(request)
+    if request.method != "GET":
+        require_csrf(request)
+    with request.app.state.engine.begin() as db:
+        request.state.owner = identity(request, db)["id"]
+        workspace(db)
+
+
+router = APIRouter()
 
 
 @router.get("/indexes")
 def history(request: Request):
-    with local_db(request.app.state.engine) as db:
-        expire(db)
+    with local_db(request.app.state.engine, request.state.owner) as db:
         return (
             db.execute(
                 text("""SELECT id,repository,requested_sha,sha,state,processed,total,
@@ -49,19 +61,16 @@ def history(request: Request):
 def submit(
     request: Request,
     target: Target,
-    tasks: BackgroundTasks,
     idempotency_key: Annotated[UUID, Header()],
 ):
     engine = request.app.state.engine
-    job, created = enqueue(engine, target, idempotency_key)
-    if created:
-        tasks.add_task(build, engine, job, target)
+    job, _ = enqueue(engine, target, idempotency_key, request.state.owner)
     return {"id": job}
 
 
 @router.post("/indexes/{job}/cancel")
 def cancel(request: Request, job: UUID):
-    with local_db(request.app.state.engine) as db:
+    with local_db(request.app.state.engine, request.state.owner) as db:
         if not db.execute(
             text(f"UPDATE public_runs SET state='cancelled' WHERE id=:id AND {ACTIVE}"), {"id": job}
         ).rowcount:
@@ -69,9 +78,38 @@ def cancel(request: Request, job: UUID):
         return {"id": job, "state": "cancelled"}
 
 
+@router.delete("/indexes/{job}")
+def remove(request: Request, job: UUID):
+    with local_db(request.app.state.engine, request.state.owner) as db:
+        db.execute(text("SELECT pg_advisory_xact_lock(72508912)"))
+        row = db.execute(
+            text("SELECT repository,sha,state FROM public_runs WHERE id=:id"), {"id": job}
+        ).first()
+        if not row:
+            raise HTTPException(404, "Index unavailable.")
+        if db.scalar(
+            text(f"SELECT 1 FROM public_runs WHERE repository=:repo AND {ACTIVE}"),
+            {"repo": row.repository},
+        ):
+            raise HTTPException(409, "Cancel or finish the running import first.")
+        # The selector groups all copies of a commit, so remove them together.
+        db.execute(
+            text("""DELETE FROM public_runs WHERE id=:id OR
+          (:ready AND repository=:repo AND sha=:sha AND state='ready')"""),
+            {"id": job, "ready": row.state == "ready", "repo": row.repository, "sha": row.sha},
+        )
+    return {"id": job, "state": "deleted"}
+
+
+@router.post("/indexes/{job}/search")
+def retrieve(request: Request, job: UUID, query: Search):
+    with local_db(request.app.state.engine, request.state.owner) as db:
+        return search(db, job, query)
+
+
 @router.get("/indexes/{job}/files")
 def files(request: Request, job: UUID):
-    with local_db(request.app.state.engine) as db:
+    with local_db(request.app.state.engine, request.state.owner) as db:
         results = (
             db.execute(
                 text("""SELECT s.id,s.path,s.language,s.analysis->>'status' AS status,
@@ -90,7 +128,7 @@ def files(request: Request, job: UUID):
 
 @router.get("/indexes/{job}/files/{file_id}")
 def source(request: Request, job: UUID, file_id: UUID):
-    with local_db(request.app.state.engine) as db:
+    with local_db(request.app.state.engine, request.state.owner) as db:
         result = (
             db.execute(
                 text("""SELECT s.id,s.path,s.language,s.digest,s.source,s.analysis,r.sha

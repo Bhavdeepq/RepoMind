@@ -4,6 +4,12 @@ A read-only codebase intelligence platform in development. **Phase 1** provides 
 
 [Blueprint](BLUEPRINT.md) · [Verification record](docs/project-state.md) · [Decisions](docs/decisions/001-foundation.md) · [Evaluation rubric](evaluation/rubric.md)
 
+## Local indexing and search
+
+Use **Search code** in the explorer to search the selected revision. Select a snippet to jump to its source. The local API accepts POST requests at `/api/v1/public/indexes/{job}/search` with JSON `{"query":"Axios.request","topK":8}` and the local headers below. DELETE on `/api/v1/public/indexes/{job}` removes local copies of that commit. Each scope keeps up to two copies of each of the three most recently indexed commits per repository. The corresponding `/api/v1/workspace/indexes` routes require a session and CSRF protection on mutations.
+
+The native API starts the database queue worker. Use `pwsh -NoProfile -File .\scripts\Local.ps1 Verify -SkipCompose` for local checks, followed by the broker check below. See the [latest status](docs/project-state.md) for the isolation and retrieval limits.
+
 ## 1. Windows development without Docker
 
 Use PowerShell 7.3 or newer on Windows x64. The native path uses Node 24, pnpm 11.25.0, Python 3.12, uv 0.14.0 and a checksum-verified portable PostgreSQL 17.12 distribution. It uses existing tools on PATH or the bundled runtime on this machine. The first run may need network access. No database service or WSL installation is required.
