@@ -25,6 +25,17 @@ def run_one(engine, download=None):
     # A conditional UPDATE in build arbitrates competing workers.
     target = Target(repository=row.repository, commit=row.requested_sha)
     build(engine, row.id, target, download or fetch, owner=row.owner_id)
+    # Publish lexical search immediately. Dense enrichment is optional and recoverable.
+    if os.environ.get("INDEX_VECTORS") == "1":
+        from repomind.ingest.index import local_db
+        from repomind.retrieval.vector import WEIGHTS, build_vectors
+
+        if WEIGHTS.exists():
+            with local_db(engine, row.owner_id) as db:
+                if db.scalar(
+                    text("SELECT 1 FROM public_runs WHERE id=:id AND state='ready'"), {"id": row.id}
+                ):
+                    build_vectors(db, row.id)
     return True
 
 

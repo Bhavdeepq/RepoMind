@@ -369,7 +369,10 @@ type Hit = {
 };
 type Reply = {
   results: Hit[];
-  edges?: (Hit & { target: string })[];
+  edges?: (Hit & { target: string; hops: number })[];
+  method?: string;
+  verifiedRefs?: number;
+  task?: string;
   draft?: string;
   route?: string;
   inferenceMs?: number;
@@ -388,17 +391,26 @@ function Workspace({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [citation, select] = useState({ line: 1, n: 0 });
-  const [mode, chooseMode] = useState("search");
+  const [mode, chooseMode] = useState("lexical");
+  const stats = useQuery({
+    queryKey: ["usage", root, run.id],
+    queryFn: () =>
+      read<{
+        requests: number;
+        p95: number;
+        generated: number;
+        vectors: number;
+        fallbacks: number;
+      }>(root + "/" + run.id + "/metrics"),
+    refetchInterval: 30000,
+  });
+  const searching = ["search", "dense", "lexical"].includes(mode);
   const [previous, remember] = useState("");
   const [follow, continueThread] = useState(false);
   const lookup = useMutation({
     mutationFn: async (query: string) => {
       const response = await fetch(
-        "/api/v1" +
-          root +
-          "/" +
-          run.id +
-          (mode === "search" ? "/search" : "/ask"),
+        "/api/v1" + root + "/" + run.id + (searching ? "/search" : "/ask"),
         {
           method: "POST",
           headers: {
@@ -407,8 +419,8 @@ function Workspace({
             ...(csrf ? { "X-CSRF-Token": csrf } : {}),
           },
           body: JSON.stringify(
-            mode === "search"
-              ? { query }
+            searching
+              ? { query, mode: mode === "search" ? "hybrid" : mode }
               : {
                   query,
                   mode,
@@ -419,7 +431,7 @@ function Workspace({
         },
       );
       if (!response.ok) throw new Error("Search unavailable");
-      if (mode === "search") return (await response.json()) as Reply;
+      if (searching) return (await response.json()) as Reply;
       const packet = (await response.text()).split("event: answer\ndata: ")[1];
       if (!packet) throw new Error("Missing answer");
       const answer = JSON.parse(packet) as Reply;
@@ -474,6 +486,16 @@ function Workspace({
           </button>
           <h2 id="search-title">Search {run.repository}</h2>
           <p>Local only · {run.sha?.slice(0, 8)}</p>
+          {typeof stats.data?.requests === "number" && (
+            <section className="run-metrics" aria-label="Local usage">
+              <span>{stats.data.vectors.toLocaleString("en-US")} vectors</span>
+              <span>{stats.data.requests} requests</span>
+              <span>p95 {stats.data.p95} ms</span>
+              <span>{stats.data.generated} output tokens</span>
+              <span>{stats.data.fallbacks} fallbacks</span>
+              <span>$0 API spend</span>
+            </section>
+          )}
           <select
             aria-label="Task"
             disabled={lookup.isPending}
@@ -483,7 +505,12 @@ function Workspace({
               lookup.reset();
             }}
           >
-            <option value="search">Search code</option>
+            <option value="search">Hybrid search</option>
+            <option value="lexical">Keyword search</option>
+            {!!stats.data?.vectors && (
+              <option value="dense">Vector search</option>
+            )}
+            <option value="auto">Auto · choose task</option>
             <option value="explain">Ask about code</option>
             <option value="impact">Trace impact</option>
             <option value="debug">Debug</option>
@@ -495,7 +522,7 @@ function Workspace({
               </option>
             )}
           </select>
-          {previous && mode !== "search" && mode !== "compare" && (
+          {previous && !searching && mode !== "compare" && (
             <label style={{ display: "block" }}>
               <input
                 type="checkbox"
@@ -517,7 +544,7 @@ function Workspace({
               name="q"
               aria-label="Search code"
               placeholder={
-                mode === "search"
+                searching
                   ? "Enter a symbol or keywords"
                   : "Ask about a symbol, file or error"
               }
@@ -528,7 +555,7 @@ function Workspace({
             <button className="primary" disabled={lookup.isPending}>
               {lookup.isPending
                 ? "Working…"
-                : mode === "search"
+                : searching
                   ? "Search"
                   : mode === "compare"
                     ? "Compare"
@@ -538,10 +565,13 @@ function Workspace({
           {lookup.isError && (
             <p role="alert">Could not search this revision.</p>
           )}
+          {lookup.data?.method && <p>Search method · {lookup.data.method}</p>}
           {lookup.data?.draft && (
             <section>
               <small>
-                {lookup.data.route} · {lookup.data.inferenceMs} ms
+                {lookup.data.task} · {lookup.data.route} ·{" "}
+                {lookup.data.inferenceMs} ms · {lookup.data.verifiedRefs ?? 0}{" "}
+                source ranges checked
               </small>
               {!!lookup.data.outputTokens && (
                 <p>
@@ -552,7 +582,7 @@ function Workspace({
               <pre>{lookup.data.draft}</pre>
               {!!lookup.data.edges?.length && (
                 <details>
-                  <summary>Direct imports ({lookup.data.edges.length})</summary>
+                  <summary>Import paths ({lookup.data.edges.length})</summary>
                   {lookup.data.edges.map((edge) => (
                     <a
                       key={edge.evidenceId}
@@ -560,7 +590,7 @@ function Workspace({
                       rel="noreferrer"
                       target="_blank"
                     >
-                      {edge.path}:{edge.start} → {edge.target}
+                      Hop {edge.hops} · {edge.path}:{edge.start} → {edge.target}
                     </a>
                   ))}
                 </details>

@@ -114,10 +114,19 @@ def test_workspace_ownership_recovery_and_purge(desktop):
     assert c.post(url, headers=h, json={"query": "xxnomatch"}).json()["results"] == []
     ask = f"{WORK}/{job}/ask"
     assert "declared in a.py" in c.post(ask, headers=h, json={"query": "where is example"}).text
+    impact = c.post(ask, headers=h, json={"query": "What imports example?", "mode": "auto"})
+    assert "Static import graph" in impact.text and "a.py" in impact.text
     assert "Insufficient" in c.post(ask, headers=h, json={"query": "xxnomatch"}).text
     assert c.get(f"{API}/{job}/files").status_code == 404
+    metrics = f"{WORK}/{job}/metrics"
+    assert c.get(metrics).json()["requests"] >= 4
+    from repomind.retrieval.workflow import review
+
+    assert review(engine, owner, job, "explain", {"results": [hit]})
+    assert not review(engine, owner, job, "explain", {"results": [{**hit, "snippet": "forged"}]})
     saved = c.cookies.get("rm_session")
     _, other = sign_in(c, engine)
+    assert c.get(metrics).status_code == 404
     assert c.get(WORK).json() == []
     assert c.post(url, headers=other, json={"query": "example"}).status_code == 404
     assert c.get(files + "/" + file_id).status_code == 404

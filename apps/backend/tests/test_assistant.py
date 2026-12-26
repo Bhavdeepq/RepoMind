@@ -9,6 +9,25 @@ def test_graph_resolves_relative_imports_only():
     assert assistant.resolve("lib/main.ts", "import x from 'external'", paths) is None
 
 
+def test_two_hops_and_cycle():
+    edges = [{"path": p, "target": t} for p, t in [("b", "a"), ("c", "b"), ("a", "c"), ("d", "c")]]
+    walked = assistant.traverse(edges, "a")
+    assert [(e["path"], e["hops"]) for e in walked if e["direction"] == "in"] == [
+        ("b", 1),
+        ("c", 2),
+    ]
+
+
+def test_fusion_and_intent():
+    from repomind.retrieval.vector import fuse
+    from repomind.retrieval.workflow import plan
+
+    assert fuse(["x", "both"], ["y", "both"])[0] == "both"
+    assert plan("write tests for add", "auto") == "tests"
+    assert plan("debug a crash", "docs") == "docs"
+    assert plan("what breaks if add changes", "auto") == "impact"
+
+
 def test_grounding_and_invalid_selection(monkeypatch):
     hit = {"symbol": "run", "path": "main.py", "snippet": "def run(): pass", "start": 1}
     data = {"results": [hit], "edges": []}

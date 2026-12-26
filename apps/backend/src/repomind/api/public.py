@@ -1,5 +1,6 @@
 """Shared desktop and authenticated personal scopes both ingest public sources only."""
 
+from time import monotonic
 from typing import Annotated
 from uuid import UUID
 
@@ -11,6 +12,8 @@ from repomind.ingest.github import Target
 from repomind.ingest.index import ACTIVE, enqueue, local_db
 from repomind.retrieval.assistant import Question, prepare, stream
 from repomind.retrieval.lexical import Search, search
+from repomind.retrieval.vector import MODEL
+from repomind.retrieval.workflow import plan, review
 from repomind.security.sessions import identity, require_csrf
 from repomind.storage.db import workspace
 
@@ -103,16 +106,74 @@ def remove(request: Request, job: UUID):
     return {"id": job, "state": "deleted"}
 
 
+def record(engine, owner, job, task, result, start):
+    with local_db(engine, owner) as db:
+        db.execute(
+            text("""INSERT INTO index_usage(run_id,task,route,elapsed_ms,input_tokens,output_tokens)
+           SELECT id,:task,:route,:ms,:input,:output FROM public_runs WHERE id=:id AND state='ready'"""),
+            {
+                "id": job,
+                "task": task,
+                "route": result.get("route", result.get("method", "empty")),
+                "ms": round((monotonic() - start) * 1000),
+                "input": result.get("inputTokens", 0),
+                "output": result.get("outputTokens", 0),
+            },
+        )
+
+
+@router.get("/indexes/{job}/metrics")
+def metrics(request: Request, job: UUID):
+    with local_db(request.app.state.engine, request.state.owner) as db:
+        if not db.scalar(
+            text("SELECT 1 FROM public_runs WHERE id=:id AND state='ready'"), {"id": job}
+        ):
+            raise HTTPException(404, "Index unavailable.")
+        counts = (
+            db.execute(
+                text("""SELECT count(*) AS requests,
+            coalesce(sum(output_tokens),0)::bigint AS generated,
+            coalesce(percentile_disc(0.95) within group (order by elapsed_ms),0) AS p95,
+            count(*) filter(where route='source fallback') AS fallbacks
+            FROM index_usage WHERE run_id=:id"""),
+                {"id": job},
+            )
+            .mappings()
+            .one()
+        )
+        vectors = db.scalar(
+            text("SELECT item_count FROM source_vectors WHERE run_id=:id AND model=:model"),
+            {"id": job, "model": MODEL},
+        )
+        return {**counts, "vectors": vectors or 0, "externalSpendUSD": 0}
+
+
 @router.post("/indexes/{job}/search")
 def retrieve(request: Request, job: UUID, query: Search):
     with local_db(request.app.state.engine, request.state.owner) as db:
-        return search(db, job, query)
+        start = monotonic()
+        result = search(db, job, query)
+    record(request.app.state.engine, request.state.owner, job, "search", result, start)
+    return result
 
 
 @router.post("/indexes/{job}/ask")
 def ask(request: Request, job: UUID, query: Question):
-    data, payload = prepare(request.app.state.engine, request.state.owner, job, query)
-    return StreamingResponse(stream(data, payload), media_type="text/event-stream")
+    start = monotonic()
+    engine, owner = request.app.state.engine, request.state.owner
+    query.mode = plan(query.query, query.mode)
+    data, payload = prepare(engine, owner, job, query)
+
+    def log(result):
+        if not review(engine, owner, job, query.mode, result):
+            result.clear()
+            result.update(
+                results=[], route="withheld", draft="Evidence unavailable. Refresh this revision."
+            )
+        result["task"] = query.mode
+        record(engine, owner, job, query.mode, result, start)
+
+    return StreamingResponse(stream(data, payload, log), media_type="text/event-stream")
 
 
 @router.get("/indexes/{job}/files")

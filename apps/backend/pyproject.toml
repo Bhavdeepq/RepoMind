@@ -20,6 +20,9 @@ dependencies = [
   "tree-sitter-typescript>=0.23.2",
   "tree-sitter-javascript>=0.25.0",
   "pathspec>=1.1.1",
+  "onnxruntime>=1.20",
+  "tokenizers>=0.21,<1",
+  "numpy>=2",
 ]
 
 [dependency-groups]

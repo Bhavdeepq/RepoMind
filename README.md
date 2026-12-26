@@ -1,12 +1,12 @@
 # RepoMind
 
-RepoMind is a read-only codebase explorer built with Next.js, FastAPI, PostgreSQL and Tree-sitter. Index a public GitHub repository at a specific commit, search symbols and keywords with BM25, and jump to the original source lines. The local assistant reranks source snippets, traces direct imports and drafts tests, debugging notes and documentation. Private imports remain disabled.
+RepoMind is a read-only codebase explorer built with Next.js, FastAPI, PostgreSQL and Tree-sitter. Index a public GitHub repository at a specific commit, search symbols and keywords with BM25, and jump to the original source lines. The local assistant reranks source snippets, traces imports up to two hops and drafts tests, debugging notes and documentation. Private imports remain disabled.
 
 ## Offline assistant and evaluation
 
 After the native setup below, open **Search or ask** in the [explorer](http://127.0.0.1:3000/explore). Try `Where is Axios.request defined?` on axios/axios. Select a source reference to jump to the matching line. Follow-up mode includes up to 120 characters from the last question for the current revision. Compare uses the most recent other indexed commit of the same repository.
 
-Run these commands from the project root in PowerShell 7. The model setup downloads pinned safetensors once, about 3.3 GB total. The last command requires a running native API and the Click and Ky development heads in [the manifest](evaluation/datasets/manifest.json).
+Run these commands from the project root in PowerShell 7. The model setup downloads pinned safetensors once, about 3.3 GB total. The two evaluation commands require a running native API and the Click and Ky development heads in [the manifest](evaluation/datasets/manifest.json).
 
 ```powershell
 pwsh -NoProfile -File .\scripts\Local.ps1 Verify -SkipCompose
@@ -15,11 +15,28 @@ $env:HF_HOME = "$PWD\.local\hf"
 $env:HF_HUB_DISABLE_XET = "1"
 .\services\inference\.venv\Scripts\python.exe .\services\inference\answer.py --download
 .\apps\backend\.venv\Scripts\python.exe .\evaluation\local.py
+.\apps\backend\.venv\Scripts\python.exe .\evaluation\compare.py
 ```
 
-POST `/api/v1/public/indexes/{job}/ask` accepts a query, optional previous question and mode (`explain`, `impact`, `debug`, `docs`, `tests`, or `compare` with a base job ID). The workspace equivalent uses the same session checks as search. The event stream emits progress and an answer. The UI displays the final result. Local inference uses a single worker with offline model loading. Concurrent requests can fall back to lexical matches.
+POST `/api/v1/public/indexes/{job}/ask` accepts a query, optional previous question and mode (`auto`, `explain`, `impact`, `debug`, `docs`, `tests`, or `compare` with a base job ID). The workspace equivalent uses the same session checks as search. The event stream emits progress and an answer. The UI displays the final result. Local inference uses a single worker with offline model loading. Concurrent requests can fall back to lexical matches.
 
-BM25 shortlists six chunks. A one-hop graph of static relative imports adds up to three snippets. Qwen3 embeddings score that shortlist, reciprocal rank fusion combines ranks and BGE reranks up to six candidates. Exact symbols can be pinned first. Source answers show literal excerpts. Qwen2.5-Coder produces unverified debugging, documentation and test drafts with a 112-token cap. Inspect the linked evidence before relying on drafts. RepoMind never executes them.
+**Search or ask** offers keyword, vector and hybrid search. New imports on the Windows launcher publish lexical results first. When the local AVX2 encoder is installed, the worker then stores 384-dimensional MiniLM embeddings for every chunk in PostgreSQL. Reimport older snapshots after model setup. An exact cosine scan covers the full selected revision using the first 64 tokens of each contextualized chunk. Hybrid retrieval uses reciprocal rank fusion and preserves exact symbol matches. The search API accepts `mode` values `lexical`, `dense` and `hybrid`. A missing index leaves keyword search available.
+
+Auto mode selects a task by intent. The assistant combines lexical and hybrid candidates, then adds up to three snippets from a cycle-safe, two-hop traversal of static imports. The graph covers files, with unresolved imports omitted. Qwen3 embeddings score that shortlist, reciprocal rank fusion combines ranks and BGE reranks up to six candidates. Exact symbols can be pinned first. Source answers show literal excerpts. Qwen2.5-Coder produces unverified debugging, documentation and test drafts with a 112-token cap. Inspect the linked evidence before relying on drafts. RepoMind never executes them. Before releasing an answer the server rechecks the revision, digest, path, line bounds and snippet. This verifies source references only. Generated statements can still be wrong.
+
+GET `/api/v1/public/indexes/{job}/metrics` or the workspace equivalent reports revision-specific request counts, p95 latency, output tokens, fallbacks and indexed vectors. The usage table excludes prompts and source. Zero API spend refers to local inference and excludes hardware and electricity. Metrics and embeddings cascade on revision deletion.
+
+### Local retrieval comparison
+
+[Measured on Click and Ky](evaluation/comparison.json) using the same 34 development questions and pinned commits across all three modes. MRR@5 averages the reciprocal rank of the first overlapping reference, with zero for misses.
+
+| Search | Hit@5 | MRR@5 | Local p95 |
+| --- | ---: | ---: | ---: |
+| Keyword + exact symbols | 16/34 | 0.280 | 281 ms |
+| Vector | 7/34 | 0.186 | 328 ms |
+| Hybrid | 10/34 | 0.207 | 297 ms |
+
+Keyword search remains the default based on these results. This small development sample cannot establish general performance.
 
 The [pilot report](evaluation/pilot-results.json) measures lexical retrieval only. For 16 of 34 eligible development questions at least one of the first five results overlapped an annotated line range in the correct file. Negative controls and cross-revision questions were excluded. An overlap does not measure answer accuracy. Timings are machine-specific.
 

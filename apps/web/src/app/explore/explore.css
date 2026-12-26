@@ -347,3 +347,15 @@
 .explorer .code-search form input[hidden] {
   display: none;
 }
+.explorer .run-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 12px 0;
+  color: #bcc2cc;
+  font:
+    12px/1.5 Consolas,
+    monospace;
+  border-block: 1px solid var(--border);
+  padding: 10px 0;
+}

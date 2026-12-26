@@ -22,7 +22,7 @@ from repomind.retrieval.local import infer
 class Question(BaseModel):
     query: str = Field(min_length=1, max_length=384, pattern=r"\S")
     previous: str = Field(default="", max_length=120)
-    mode: Literal["explain", "debug", "docs", "tests", "impact", "compare"] = "explain"
+    mode: Literal["auto", "explain", "debug", "docs", "tests", "impact", "compare"] = "explain"
     base: UUID | None = None
 
 
@@ -56,6 +56,28 @@ def resolve(path, statement, paths):
     return next(iter(found)) if len(found) == 1 else None
 
 
+def traverse(edges, root):
+    """Bounded breadth first traversal. Keep inbound and outbound directions separate."""
+    selected = []
+    for inbound in (True, False):
+        start, end = ("target", "path") if inbound else ("path", "target")
+        visited = {root}
+        frontier = {root}
+        for depth in (1, 2):
+            following = set()
+            for edge in edges:
+                node = edge[end]
+                if edge[start] not in frontier or node in visited:
+                    continue
+                selected.append({**edge, "hops": depth, "direction": "in" if inbound else "out"})
+                following.add(node)
+                visited.add(node)
+                if len(following) >= 5:
+                    break
+            frontier = following
+    return selected
+
+
 def graph(db, job, seed, repo):
     rows = db.execute(
         text("""SELECT id,path,digest,analysis->'imports' AS imports
@@ -67,7 +89,7 @@ def graph(db, job, seed, repo):
     for row in rows:
         for item in row.imports:
             target = resolve(row.path, item["text"], paths)
-            if target and seed["path"] in (row.path, target):
+            if target:
                 line = item["line"]
                 edges.append(
                     {
@@ -86,8 +108,7 @@ def graph(db, job, seed, repo):
                         "url": f"https://github.com/{repo}/blob/{seed['sha']}/{quote(row.path)}#L{line}",
                     }
                 )
-    edges.sort(key=lambda e: e["path"] == seed["path"])
-    return edges[:8]
+    return traverse(edges, seed["path"])
 
 
 def compare(db, job, base):
@@ -123,7 +144,13 @@ def prepare(engine, owner, job, q):
         if q.mode == "compare":
             return compare(db, job, q.base), None
         query = (q.previous + " " + q.query).strip()
-        hits = search(db, job, Search(query=query, topK=10))["results"]
+        retrieval = search(db, job, Search(query=query, topK=10))
+        hits = retrieval["results"]
+        if not hits:
+            retrieval = search(db, job, Search(query=query, topK=10, mode="hybrid"))
+            hits = retrieval["results"]
+        if not hits and q.previous:
+            hits = search(db, job, Search(query=q.query, topK=10, mode="hybrid"))["results"]
         if not hits:
             return {
                 "results": [],
@@ -145,10 +172,37 @@ def prepare(engine, owner, job, q):
             }, None
         repo = db.scalar(text("SELECT repository FROM public_runs WHERE id=:job"), {"job": job})
         edges = graph(db, job, first, repo)
-        candidates = hits[:6] + edges[:3]
+        if q.mode == "impact":
+            incoming = [
+                f"{edge['hops']} hop(s) · {edge['path']} → {edge['target']}"
+                for edge in edges
+                if edge["direction"] == "in"
+            ]
+            draft = (
+                f"Possible impact through imports of {first['path']}\n"
+                + ("\n".join(dict.fromkeys(incoming)) or "None resolved.")
+                + "\nImports indicate possible impact only."
+            )
+            return {
+                "draft": draft,
+                "route": "Static import graph",
+                "results": [first],
+                "edges": edges,
+            }, None
+        # Reserve a slot for a second-hop link when one exists.
+        second = next((e for e in edges if e["hops"] == 2), None)
+        links = edges[:2] + ([second] if second and second not in edges[:2] else edges[2:3])
+        candidates = hits[:6]
+        if retrieval.get("method") == "lexical":
+            extra = search(db, job, Search(query=query, topK=6, mode="hybrid"))
+            novel = [h for h in extra["results"] if h not in candidates]
+            if novel:
+                candidates = candidates[:4] + novel[:2]
+        candidates += links
         docs = [f"{h['path']} L{h['start']} {h['symbol']} {h['snippet']}" for h in candidates]
         return {
             "results": candidates,
+            "retrieval": retrieval["method"],
             "edges": edges,
             "route": "BM25 + imports + Qwen embeddings + BGE + Qwen Coder",
         }, dict(query=query, docs=docs, mode=q.mode, anchor=anchor)
@@ -170,15 +224,6 @@ def complete(data, payload):
                 f"{label} · {seed['path']} L{seed['start']} [1]\n" + seed["snippet"].rstrip()
             )
             data["route"] = "Source excerpt · BM25 + Qwen + BGE"
-        elif payload["mode"] == "impact":
-            root = data["results"][0]["path"]
-            incoming = [edge["path"] for edge in data["edges"] if edge["target"] == root]
-            reply["draft"] = (
-                f"Direct importers of {root} in this sample\n"
-                + ("\n".join(dict.fromkeys(incoming)) or "None resolved.")
-                + "\nImports indicate possible impact only."
-            )
-            data["route"] = "Static import graph"
         elif reply.get("truncated"):
             reply["draft"] += "\n[Draft cut off at the local token limit.]"
         return {**data, **reply, "results": chosen}
@@ -190,7 +235,7 @@ def complete(data, payload):
         }
 
 
-async def stream(data, payload):
+async def stream(data, payload, record=None):
     start = time.monotonic()
     yield 'event: progress\ndata: {"stage":"retrieved"}\n\n'
     task = asyncio.create_task(asyncio.to_thread(complete, data, payload))
@@ -199,4 +244,6 @@ async def stream(data, payload):
             yield ": working\n\n"
     result = task.result()
     result["inferenceMs"] = round((time.monotonic() - start) * 1000)
+    if record:
+        await asyncio.to_thread(record, result)
     yield "event: answer\ndata: " + json.dumps(result, default=str) + "\n\n"

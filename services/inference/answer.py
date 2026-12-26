@@ -19,7 +19,7 @@ models = {}
 def load(key, kind):
     if key not in models:
         name, rev = key
-        opts = {"revision":rev,"local_files_only":True,"trust_remote_code":False}
+        opts = {"revision": rev, "local_files_only": True, "trust_remote_code": False}
         tokenizer = AutoTokenizer.from_pretrained(name, **opts)
         model = kind.from_pretrained(name, use_safetensors=True, **opts).eval()
         models[key] = tokenizer, model
@@ -108,6 +108,11 @@ if __name__ == "__main__":
     if "--download" in sys.argv:
         from huggingface_hub import snapshot_download
 
+        snapshot_download(
+            "sentence-transformers/all-MiniLM-L6-v2",
+            revision="1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+            allow_patterns=["tokenizer.json", "onnx/model_quint8_avx2.onnx"],
+        )
         for name, revision in (EMBED, RERANK, CODE):
             snapshot_download(
                 name,

@@ -1,14 +1,16 @@
 # RepoMind verification record
 
-**Phase 3 local assistant implemented in part · Phase 4 evaluation started**
+**Phase 3 local retrieval and workflows · Phase 4 development evaluation and metrics**
 
-The consolidated Phase 3 includes retrieval, graph and version work, and generation. See the [local assistant guide](../README.md#offline-assistant-and-evaluation). Current checks include 37 backend tests, eight UI tests, a production build, local model execution and a lexical pilot on 34 eligible questions. Live OAuth and Docker are deferred. The GitHub repository tracks code and reports only.
+The consolidated Phase 3 includes retrieval, graph and version work, and generation. See the [local assistant guide](../README.md#offline-assistant-and-evaluation). Current checks include 39 backend tests, eight UI tests, a production build, local model execution and a lexical pilot on 34 eligible questions. Live OAuth and Docker are deferred. The GitHub repository tracks code and reports only.
 
-Remaining work includes independent corpus-wide dense retrieval, persistent graph projection with multi-hop symbol edges, agent orchestration, provider fallback, resumable conversations, semantic answer verification, usage accounting and a larger independently adjudicated dataset. Current graph results cover direct imports only. Generated explanations made unsupported claims in local testing, so the explanation route now shows source excerpts.
+Migration 004 stores full-revision vectors and request metrics under the same row-level access rules as the source. All 14,872 development chunks have vectors. The local workflow routes tasks, expands two-hop file imports, selects evidence, checks source integrity and falls back when models are unavailable. The [comparison report](../evaluation/comparison.json) covers 102 local requests. Keyword search performed best on these development cases.
+
+The original release scope remains open for persistent symbol-level graph projection, general agent orchestration, additional provider fallback, resumable conversations, semantic answer verification, independent evaluation on the full dataset and a hosted deployment rehearsal. The native build is for local development only. Generated explanations made unsupported claims in local testing, so the explanation route now shows source excerpts.
 
 The latest implementation supersedes the early limitations in decision 002. Migration 003 adds owner isolation, automatic retention and deletion. Public snapshots are checked against recursive Git trees and blob IDs. The three development repositories matched 833 regular blobs before filtering. PostgreSQL stores recoverable jobs with two-minute leases and fenced publication. The native API polls locally. A separate Redis/Celery test published a fixture to PostgreSQL. Windows parser workers use a memory and process limit plus Python audit restrictions. This leaves native extensions outside the Python audit boundary.
 
-The explorer now has **Search or ask**. It ranks original source chunks using BM25 and exact symbol matches, then links to the local viewer and pinned GitHub lines. Search computes statistics on demand and scans the first 16,000 characters per chunk. Dense scoring and reranking currently cover only a lexical and import shortlist. No external model calls are needed.
+The explorer now has **Search or ask**. It ranks original source chunks using BM25 and exact symbol matches, then links to the local viewer and pinned GitHub lines. Search computes statistics on demand and scans the first 16,000 characters per chunk. Independent dense retrieval scans the current revision. Qwen and BGE scoring are limited to a shortlist. No external model calls are needed.
 
 The design in [BLUEPRINT.md](../BLUEPRINT.md) was approved. The original design documents preserve the plan at the time of review. This record supersedes their pre-implementation status.
 
@@ -17,8 +19,8 @@ The design in [BLUEPRINT.md](../BLUEPRINT.md) was approved. The original design 
 | Gate | Observed result |
 | --- | --- |
 | Development environment | Windows x64, Node 24.24.0, pnpm 11.25.0, Python 3.12.16, uv 0.14.0. Locked web, API and CPU inference environments. |
-| Database | Portable PostgreSQL 17.12 on loopback. Alembic at `003_index_ownership` on development and isolated verification databases. Separate non-owner application role. |
-| Backend | 37 pytest cases passed, including browser-bound PKCE, expired and replayed state, rotation, idle expiry, CSRF, logout, throttling, private-repository filtering, transaction-local RLS, Qdrant local mode and public indexing. OAuth responses were simulated. |
+| Database | Portable PostgreSQL 17.12 on loopback. Alembic at `004_vectors` on development and isolated verification databases. Separate non-owner application role. |
+| Backend | 39 pytest cases passed, including browser-bound PKCE, expired and replayed state, rotation, idle expiry, CSRF, logout, throttling, private-repository filtering, transaction-local RLS, Qdrant local mode and public indexing. OAuth responses were simulated. |
 | Broker | The native Redis 8.12.2 probe delivered a Celery task to a solo worker and received a matching receipt. The temporary server was stopped. |
 | UI | Eight Vitest cases passed, including exact line links, retry after failure and cancellation. ESLint, Next route generation, TypeScript, peer checks and the production build passed. |
 | Browser and HTTP | Checked desktop dark and mobile light layouts, setup and architecture dialogs, focus return, API connection and unconfigured GitHub state. Native scripts served HTTP 200, API liveness ok and database readiness ready. |
@@ -50,4 +52,4 @@ Switching between Click's base and head reused 154 of 168 parses in each directi
 
 ## Resume
 
-Use the [PowerShell commands](../README.md#1-windows-development-without-docker) to repeat local checks, start both servers and index a pinned commit. Keep the caches, credentials and public source database in ignored paths. Use the pilot report to guide further retrieval work.
+Use the [PowerShell commands](../README.md#1-windows-development-without-docker) to repeat local checks, start both servers and index a pinned commit. Keep the caches, credentials and public source database in ignored paths. Use the comparison report to guide further retrieval work.

@@ -4,15 +4,19 @@ import hashlib
 import math
 import re
 from collections import Counter
+from typing import Literal
 from urllib.parse import quote
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from repomind.retrieval.vector import fuse, nearest
+
 
 class Search(BaseModel):
     query: str = Field(min_length=1, max_length=512, pattern=r"\S")
+    mode: Literal["lexical", "dense", "hybrid"] = "lexical"
     topK: int = Field(default=8, ge=1, le=30)
 
 
@@ -38,6 +42,11 @@ def search(db, job, request):
     )
     if not words:
         return {"results": []}
+    vectors = nearest(db, job, request.query) if request.mode != "lexical" else None
+    if vectors is None and request.mode == "dense":
+        raise HTTPException(409, "Build the vector index for this revision first.")
+    semantic = {}
+    identifiers = {s.strip("?!,.:;'\"()[]`") for s in request.query.casefold().split()}
     hits = []
     freq = Counter()
     count = length = 0
@@ -58,10 +67,10 @@ def search(db, job, request):
             length += size
             count += 1
             matches = {w: tokens[w] for w in words if w in tokens}
-            if not matches:
+            if not matches and count - 1 not in (vectors or {}):
                 continue
             freq.update(matches.keys())
-            exact = bool(name and name.casefold() in request.query.casefold().split())
+            exact = bool(name and name.casefold() in identifiers)
             cite = {
                 "file": row.id,
                 "path": row.path,
@@ -76,7 +85,10 @@ def search(db, job, request):
                 ).hexdigest(),
                 "url": f"https://github.com/{run.repository}/blob/{run.sha}/{quote(row.path)}#L{start}-L{end}",
             }
-            hits.append((exact, matches, size, cite))
+            if vectors and count - 1 in vectors:
+                semantic[count - 1] = cite
+            if matches:
+                hits.append((exact, matches, size, cite))
 
     def rank(hit):
         exact, matches, size, cite = hit
@@ -91,4 +103,16 @@ def search(db, job, request):
         return exact, exact and not declaration, score
 
     hits.sort(key=rank, reverse=True)
-    return {"results": [h[3] for h in hits[: request.topK]]}
+    if vectors is None:
+        return {"results": [h[3] for h in hits[: request.topK]], "method": "lexical"}
+    dense = [semantic[i] for i in vectors if i in semantic and vectors[i] >= 0.22]
+    if request.mode == "dense":
+        return {"results": dense[: request.topK], "method": "dense"}
+    lex = [h[3] for h in hits[:40]]
+    by_id = {h["evidenceId"]: h for h in lex + dense}
+    ids = fuse([h["evidenceId"] for h in lex], [h["evidenceId"] for h in dense])
+    if hits and hits[0][0]:
+        key = lex[0]["evidenceId"]
+        ids.remove(key)
+        ids.insert(0, key)
+    return {"results": [by_id[k] for k in ids[: request.topK]], "method": "hybrid"}
