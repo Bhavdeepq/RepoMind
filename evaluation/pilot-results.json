@@ -1,0 +1,177 @@
+{
+  "method": "BM25 with symbol anchors, any gold line overlap at 5",
+  "hits": 16,
+  "eligible": 34,
+  "cases": [
+    {
+      "id": "click-01",
+      "hit": false,
+      "ms": 281
+    },
+    {
+      "id": "click-02",
+      "hit": true,
+      "ms": 281
+    },
+    {
+      "id": "click-03",
+      "hit": true,
+      "ms": 266
+    },
+    {
+      "id": "click-04",
+      "hit": true,
+      "ms": 281
+    },
+    {
+      "id": "click-05",
+      "hit": false,
+      "ms": 297
+    },
+    {
+      "id": "click-06",
+      "hit": false,
+      "ms": 281
+    },
+    {
+      "id": "click-07",
+      "hit": true,
+      "ms": 266
+    },
+    {
+      "id": "click-08",
+      "hit": false,
+      "ms": 312
+    },
+    {
+      "id": "click-09",
+      "hit": false,
+      "ms": 297
+    },
+    {
+      "id": "click-10",
+      "hit": false,
+      "ms": 266
+    },
+    {
+      "id": "click-11",
+      "hit": false,
+      "ms": 265
+    },
+    {
+      "id": "click-12",
+      "hit": true,
+      "ms": 282
+    },
+    {
+      "id": "click-13",
+      "hit": false,
+      "ms": 250
+    },
+    {
+      "id": "click-15",
+      "hit": false,
+      "ms": 297
+    },
+    {
+      "id": "click-16",
+      "hit": false,
+      "ms": 281
+    },
+    {
+      "id": "click-17",
+      "hit": false,
+      "ms": 281
+    },
+    {
+      "id": "click-18",
+      "hit": true,
+      "ms": 359
+    },
+    {
+      "id": "ky-01",
+      "hit": true,
+      "ms": 250
+    },
+    {
+      "id": "ky-02",
+      "hit": false,
+      "ms": 250
+    },
+    {
+      "id": "ky-03",
+      "hit": false,
+      "ms": 235
+    },
+    {
+      "id": "ky-04",
+      "hit": true,
+      "ms": 281
+    },
+    {
+      "id": "ky-05",
+      "hit": true,
+      "ms": 281
+    },
+    {
+      "id": "ky-06",
+      "hit": false,
+      "ms": 235
+    },
+    {
+      "id": "ky-07",
+      "hit": true,
+      "ms": 203
+    },
+    {
+      "id": "ky-08",
+      "hit": false,
+      "ms": 187
+    },
+    {
+      "id": "ky-09",
+      "hit": true,
+      "ms": 203
+    },
+    {
+      "id": "ky-10",
+      "hit": true,
+      "ms": 204
+    },
+    {
+      "id": "ky-11",
+      "hit": false,
+      "ms": 218
+    },
+    {
+      "id": "ky-12",
+      "hit": true,
+      "ms": 203
+    },
+    {
+      "id": "ky-13",
+      "hit": true,
+      "ms": 204
+    },
+    {
+      "id": "ky-15",
+      "hit": false,
+      "ms": 203
+    },
+    {
+      "id": "ky-16",
+      "hit": true,
+      "ms": 203
+    },
+    {
+      "id": "ky-17",
+      "hit": true,
+      "ms": 234
+    },
+    {
+      "id": "ky-18",
+      "hit": false,
+      "ms": 219
+    }
+  ]
+}

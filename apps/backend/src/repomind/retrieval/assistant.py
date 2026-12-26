@@ -1,0 +1,202 @@
+"""Revision-scoped retrieval, import traversal and local task routing."""
+
+import asyncio
+import hashlib
+import json
+import posixpath
+import re
+import time
+from typing import Literal
+from urllib.parse import quote
+from uuid import UUID
+
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+
+from repomind.ingest.index import local_db
+from repomind.retrieval.lexical import Search, search
+from repomind.retrieval.local import infer
+
+
+class Question(BaseModel):
+    query: str = Field(min_length=1, max_length=384, pattern=r"\S")
+    previous: str = Field(default="", max_length=120)
+    mode: Literal["explain", "debug", "docs", "tests", "impact", "compare"] = "explain"
+    base: UUID | None = None
+
+
+def resolve(path, statement, paths):
+    directory = posixpath.dirname(path)
+    if path.endswith(".py"):
+        match = re.match(r"(?:from|import)\s+([.\w]+)", statement)
+        if not match:
+            return None
+        mod = match[1]
+        level = len(mod) - len(mod.lstrip("."))
+        stem = mod.lstrip(".").replace(".", "/")
+        roots = (
+            [posixpath.join(directory, "../" * (level - 1), stem)]
+            if level
+            else [stem, "src/" + stem]
+        )
+        names = [posixpath.normpath(r + s) for r in roots for s in (".py", "/__init__.py")]
+    else:
+        match = re.search(r"""['"](\.[^'"]+)['"]""", statement)
+        if not match:
+            return None
+        stem = posixpath.normpath(posixpath.join(directory, match[1]))
+        if stem in paths:
+            return stem
+        names = [
+            stem.removesuffix(".js") + s
+            for s in (".ts", ".tsx", ".js", ".jsx", "/index.ts", "/index.js")
+        ]
+    found = {name for name in names if name in paths}
+    return next(iter(found)) if len(found) == 1 else None
+
+
+def graph(db, job, seed, repo):
+    rows = db.execute(
+        text("""SELECT id,path,digest,analysis->'imports' AS imports
+        FROM public_sources WHERE run_id=:job ORDER BY path"""),
+        {"job": job},
+    ).all()
+    paths = {r.path for r in rows}
+    edges = []
+    for row in rows:
+        for item in row.imports:
+            target = resolve(row.path, item["text"], paths)
+            if target and seed["path"] in (row.path, target):
+                line = item["line"]
+                edges.append(
+                    {
+                        "file": row.id,
+                        "path": row.path,
+                        "start": line,
+                        "end": line,
+                        "snippet": item["text"].split("\n")[0],
+                        "target": target,
+                        "sha": seed["sha"],
+                        "digest": row.digest,
+                        "symbol": "",
+                        "evidenceId": hashlib.sha256(
+                            f"{job}:{row.id}:{line}:{target}".encode()
+                        ).hexdigest(),
+                        "url": f"https://github.com/{repo}/blob/{seed['sha']}/{quote(row.path)}#L{line}",
+                    }
+                )
+    edges.sort(key=lambda e: e["path"] == seed["path"])
+    return edges[:8]
+
+
+def compare(db, job, base):
+    rows = db.execute(
+        text("""SELECT id,github_id,sha FROM public_runs
+          WHERE id IN (:job,:base) AND state='ready' FOR SHARE"""),
+        {"job": job, "base": base},
+    ).all()
+    if len(rows) != 2 or not rows[0].github_id or rows[0].github_id != rows[1].github_id:
+        raise HTTPException(404, "Choose two revisions of the same repository.")
+    delta = db.execute(
+        text("""SELECT coalesce(a.path,b.path) AS path,
+        CASE WHEN a.path IS NULL THEN 'added' WHEN b.path IS NULL THEN 'removed from index'
+        ELSE 'modified' END AS change
+        FROM (SELECT path,digest FROM public_sources WHERE run_id=:base) a
+        FULL JOIN (SELECT path,digest FROM public_sources WHERE run_id=:job) b USING(path)
+        WHERE a.digest IS DISTINCT FROM b.digest ORDER BY 1 LIMIT 101"""),
+        {"base": base, "job": job},
+    ).all()
+    return {
+        "draft": "Indexed files changed\n"
+        + "\n".join(f"{r.change} · {r.path}" for r in delta[:100])
+        + ("\nMore than 100 changes" if len(delta) > 100 else "")
+        if delta
+        else "No indexed files changed.",
+        "results": [],
+        "route": "digest comparison",
+    }
+
+
+def prepare(engine, owner, job, q):
+    with local_db(engine, owner) as db:
+        if q.mode == "compare":
+            return compare(db, job, q.base), None
+        query = (q.previous + " " + q.query).strip()
+        hits = search(db, job, Search(query=query, topK=10))["results"]
+        if not hits:
+            return {
+                "results": [],
+                "draft": "Insufficient source evidence.",
+                "route": "no matches",
+            }, None
+        first = hits[0]
+        symbol = first["symbol"]
+        anchor = bool(symbol and symbol.casefold() in query.casefold())
+        if (
+            anchor
+            and q.mode == "explain"
+            and re.search(r"\b(where|location|locate)\b", q.query, re.I)
+        ):
+            return {
+                "results": [first],
+                "draft": f"{symbol} is declared in {first['path']} at line {first['start']}.",
+                "route": "symbol lookup",
+            }, None
+        repo = db.scalar(text("SELECT repository FROM public_runs WHERE id=:job"), {"job": job})
+        edges = graph(db, job, first, repo)
+        candidates = hits[:6] + edges[:3]
+        docs = [f"{h['path']} L{h['start']} {h['symbol']} {h['snippet']}" for h in candidates]
+        return {
+            "results": candidates,
+            "edges": edges,
+            "route": "BM25 + imports + Qwen embeddings + BGE + Qwen Coder",
+        }, dict(query=query, docs=docs, mode=q.mode, anchor=anchor)
+
+
+def complete(data, payload):
+    if payload is None:
+        return data
+    try:
+        reply = infer(payload)
+        order = reply.pop("order")
+        if not order or any(type(i) is not int or not 0 <= i < len(data["results"]) for i in order):
+            raise ValueError
+        chosen = [data["results"][i] for i in order]
+        seed = chosen[0]
+        if payload["mode"] == "explain":
+            label = seed["symbol"] or seed["path"]
+            reply["draft"] = (
+                f"{label} · {seed['path']} L{seed['start']} [1]\n" + seed["snippet"].rstrip()
+            )
+            data["route"] = "Source excerpt · BM25 + Qwen + BGE"
+        elif payload["mode"] == "impact":
+            root = data["results"][0]["path"]
+            incoming = [edge["path"] for edge in data["edges"] if edge["target"] == root]
+            reply["draft"] = (
+                f"Direct importers of {root} in this sample\n"
+                + ("\n".join(dict.fromkeys(incoming)) or "None resolved.")
+                + "\nImports indicate possible impact only."
+            )
+            data["route"] = "Static import graph"
+        elif reply.get("truncated"):
+            reply["draft"] += "\n[Draft cut off at the local token limit.]"
+        return {**data, **reply, "results": chosen}
+    except (OSError, ValueError, RuntimeError, KeyError):
+        return {
+            **data,
+            "route": "source fallback",
+            "draft": "Local models busy or unavailable. Inspect the matching source below.",
+        }
+
+
+async def stream(data, payload):
+    start = time.monotonic()
+    yield 'event: progress\ndata: {"stage":"retrieved"}\n\n'
+    task = asyncio.create_task(asyncio.to_thread(complete, data, payload))
+    while not task.done():
+        if not (await asyncio.wait([task], timeout=5))[0]:
+            yield ": working\n\n"
+    result = task.result()
+    result["inferenceMs"] = round((time.monotonic() - start) * 1000)
+    yield "event: answer\ndata: " + json.dumps(result, default=str) + "\n\n"

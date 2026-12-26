@@ -4,10 +4,12 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy import text
 
 from repomind.ingest.github import Target
 from repomind.ingest.index import ACTIVE, enqueue, local_db
+from repomind.retrieval.assistant import Question, prepare, stream
 from repomind.retrieval.lexical import Search, search
 from repomind.security.sessions import identity, require_csrf
 from repomind.storage.db import workspace
@@ -105,6 +107,12 @@ def remove(request: Request, job: UUID):
 def retrieve(request: Request, job: UUID, query: Search):
     with local_db(request.app.state.engine, request.state.owner) as db:
         return search(db, job, query)
+
+
+@router.post("/indexes/{job}/ask")
+def ask(request: Request, job: UUID, query: Question):
+    data, payload = prepare(request.app.state.engine, request.state.owner, job, query)
+    return StreamingResponse(stream(data, payload), media_type="text/event-stream")
 
 
 @router.get("/indexes/{job}/files")

@@ -112,12 +112,16 @@ def test_workspace_ownership_recovery_and_purge(desktop):
     hit = c.post(url, headers=h, json={"query": "where is example defined"}).json()["results"][0]
     assert hit["file"] == file_id and hit["start"] == 1 and SHA in hit["url"]
     assert c.post(url, headers=h, json={"query": "xxnomatch"}).json()["results"] == []
+    ask = f"{WORK}/{job}/ask"
+    assert "declared in a.py" in c.post(ask, headers=h, json={"query": "where is example"}).text
+    assert "Insufficient" in c.post(ask, headers=h, json={"query": "xxnomatch"}).text
     assert c.get(f"{API}/{job}/files").status_code == 404
     saved = c.cookies.get("rm_session")
     _, other = sign_in(c, engine)
     assert c.get(WORK).json() == []
     assert c.post(url, headers=other, json={"query": "example"}).status_code == 404
     assert c.get(files + "/" + file_id).status_code == 404
+    assert c.post(ask, headers=other, json={"query": "example"}).status_code == 404
     assert c.delete(f"{WORK}/{job}", headers=other).status_code == 404
     assert c.post(f"{WORK}/{job}/cancel", headers=other).status_code == 409
     c.cookies.set("rm_session", saved)
@@ -140,6 +144,12 @@ def test_retention_and_cold_build_equivalence(desktop):
         jobs.append(job)
     assert c.get(f"{API}/{jobs[0]}/files").status_code == 404
     assert len(c.get(f"{API}/{jobs[1]}/files").json()) == 2
+    diff = c.post(
+        f"{API}/{jobs[-1]}/ask",
+        headers={"Origin": ORIGIN, "X-RepoMind-Local": "1"},
+        json={"query": "compare", "mode": "compare", "base": str(jobs[1])},
+    )
+    assert "new.ts" in diff.text and "stable.py" not in diff.text
     other = Target(repository="cold/" + uuid4().hex)
     cold, _ = enqueue(engine, other, uuid4())
     build(engine, cold, other, lambda *_, snap=snapshot: snap)

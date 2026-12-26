@@ -1,6 +1,27 @@
 # RepoMind
 
-RepoMind is a read-only codebase explorer built with Next.js, FastAPI, PostgreSQL and Tree-sitter. Index a public GitHub repository at a specific commit, search symbols and keywords with BM25, and jump to the original source lines. Private source imports, semantic search and generated answers remain in development.
+RepoMind is a read-only codebase explorer built with Next.js, FastAPI, PostgreSQL and Tree-sitter. Index a public GitHub repository at a specific commit, search symbols and keywords with BM25, and jump to the original source lines. The local assistant reranks source snippets, traces direct imports and drafts tests, debugging notes and documentation. Private imports remain disabled.
+
+## Offline assistant and evaluation
+
+After the native setup below, open **Search or ask** in the [explorer](http://127.0.0.1:3000/explore). Try `Where is Axios.request defined?` on axios/axios. Select a source reference to jump to the matching line. Follow-up mode includes up to 120 characters from the last question for the current revision. Compare uses the most recent other indexed commit of the same repository.
+
+Run these commands from the project root in PowerShell 7. The model setup downloads pinned safetensors once, about 3.3 GB total. The last command requires a running native API and the Click and Ky development heads in [the manifest](evaluation/datasets/manifest.json).
+
+```powershell
+pwsh -NoProfile -File .\scripts\Local.ps1 Verify -SkipCompose
+pwsh -NoProfile -File .\scripts\Local.ps1 Model
+$env:HF_HOME = "$PWD\.local\hf"
+$env:HF_HUB_DISABLE_XET = "1"
+.\services\inference\.venv\Scripts\python.exe .\services\inference\answer.py --download
+.\apps\backend\.venv\Scripts\python.exe .\evaluation\local.py
+```
+
+POST `/api/v1/public/indexes/{job}/ask` accepts a query, optional previous question and mode (`explain`, `impact`, `debug`, `docs`, `tests`, or `compare` with a base job ID). The workspace equivalent uses the same session checks as search. The event stream emits progress and an answer. The UI displays the final result. Local inference uses a single worker with offline model loading. Concurrent requests can fall back to lexical matches.
+
+BM25 shortlists six chunks. A one-hop graph of static relative imports adds up to three snippets. Qwen3 embeddings score that shortlist, reciprocal rank fusion combines ranks and BGE reranks up to six candidates. Exact symbols can be pinned first. Source answers show literal excerpts. Qwen2.5-Coder produces unverified debugging, documentation and test drafts with a 112-token cap. Inspect the linked evidence before relying on drafts. RepoMind never executes them.
+
+The [pilot report](evaluation/pilot-results.json) measures lexical retrieval only. For 16 of 34 eligible development questions at least one of the first five results overlapped an annotated line range in the correct file. Negative controls and cross-revision questions were excluded. An overlap does not measure answer accuracy. Timings are machine-specific.
 
 [Blueprint](BLUEPRINT.md) · [Verification record](docs/project-state.md) · [Decisions](docs/decisions/001-foundation.md) · [Evaluation rubric](evaluation/rubric.md)
 

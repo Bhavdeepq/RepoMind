@@ -36,6 +36,27 @@ function mount(
   personal?: { login: string; csrfToken: string },
 ) {
   const request = vi.fn(async (url: string, options: RequestInit) => {
+    if (url.endsWith("/ask"))
+      return new Response(
+        "event: progress\ndata: {}\n\nevent: answer\ndata: " +
+          JSON.stringify({
+            draft: "Matched source",
+            route: "symbol lookup",
+            inferenceMs: 10,
+            results: [
+              {
+                file: "f",
+                path: file.path,
+                start: 3,
+                end: 3,
+                evidenceId: "cite",
+                snippet: "def hello(): pass",
+                url: "https://github.com/demo/repo",
+              },
+            ],
+          }) +
+          "\n\n",
+      );
     if (options.method === "POST") return Response.json({ id: "new" });
     if (url.endsWith("/files")) return Response.json([file]);
     if (url.endsWith("/files/f"))
@@ -84,6 +105,24 @@ test("workspace deletion needs explicit confirmation and a scoped CSRF token", a
       }),
     ),
   );
+});
+
+test("local answer links to a pinned file line", async () => {
+  mount([job]);
+  await screen.findByTitle("function · hello");
+  const modal = document.querySelector("dialog")!;
+  modal.setAttribute("open", "");
+  modal.close = () => modal.removeAttribute("open");
+  fireEvent.change(screen.getByLabelText("Task"), {
+    target: { value: "explain" },
+  });
+  fireEvent.change(screen.getByLabelText("Search code"), {
+    target: { value: "where is hello?" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+  expect(await screen.findByText("Matched source")).toBeTruthy();
+  fireEvent.click(screen.getByText(/\[1\] src/));
+  expect(screen.getByRole("link", { name: "L3" })).toBeTruthy();
 });
 
 test("filters paths and jumps to a symbol and an import at the pinned revision", async () => {

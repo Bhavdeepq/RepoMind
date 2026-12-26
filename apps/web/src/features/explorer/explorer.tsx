@@ -278,6 +278,9 @@ export function Explorer({
         <Workspace
           key={shown.id}
           run={shown}
+          versions={versions.filter(
+            (v) => v.repository === shown.repository && v.sha !== shown.sha,
+          )}
           root={root}
           csrf={personal?.csrfToken}
         />
@@ -364,21 +367,38 @@ type Hit = {
   evidenceId: string;
   url: string;
 };
+type Reply = {
+  results: Hit[];
+  edges?: (Hit & { target: string })[];
+  draft?: string;
+  route?: string;
+  inferenceMs?: number;
+  outputTokens?: number;
+};
 function Workspace({
+  versions,
   run,
   root,
   csrf,
 }: {
+  versions: Job[];
   run: Job;
   root: string;
   csrf?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [citation, select] = useState({ line: 1, n: 0 });
+  const [mode, chooseMode] = useState("search");
+  const [previous, remember] = useState("");
+  const [follow, continueThread] = useState(false);
   const lookup = useMutation({
     mutationFn: async (query: string) => {
       const response = await fetch(
-        "/api/v1" + root + "/" + run.id + "/search",
+        "/api/v1" +
+          root +
+          "/" +
+          run.id +
+          (mode === "search" ? "/search" : "/ask"),
         {
           method: "POST",
           headers: {
@@ -386,11 +406,25 @@ function Workspace({
             "X-RepoMind-Local": "1",
             ...(csrf ? { "X-CSRF-Token": csrf } : {}),
           },
-          body: JSON.stringify({ query }),
+          body: JSON.stringify(
+            mode === "search"
+              ? { query }
+              : {
+                  query,
+                  mode,
+                  previous: follow ? previous : "",
+                  base: mode === "compare" ? versions[0]?.id : undefined,
+                },
+          ),
         },
       );
       if (!response.ok) throw new Error("Search unavailable");
-      return (await response.json()).results as Hit[];
+      if (mode === "search") return (await response.json()) as Reply;
+      const packet = (await response.text()).split("event: answer\ndata: ")[1];
+      if (!packet) throw new Error("Missing answer");
+      const answer = JSON.parse(packet) as Reply;
+      remember(query.slice(0, 120));
+      return answer;
     },
   });
   const [path, setPath] = useState("");
@@ -424,7 +458,7 @@ function Workspace({
           className="search-trigger"
           onClick={() => dialog.current?.showModal()}
         >
-          <Search size={15} /> Search code
+          <Search size={15} /> Search or ask
         </button>
         <dialog
           ref={dialog}
@@ -439,32 +473,105 @@ function Workspace({
             <X size={18} />
           </button>
           <h2 id="search-title">Search {run.repository}</h2>
-          <p>Keyword and symbol matches · {run.sha?.slice(0, 8)}</p>
+          <p>Local only · {run.sha?.slice(0, 8)}</p>
+          <select
+            aria-label="Task"
+            disabled={lookup.isPending}
+            value={mode}
+            onChange={(e) => {
+              chooseMode(e.target.value);
+              lookup.reset();
+            }}
+          >
+            <option value="search">Search code</option>
+            <option value="explain">Ask about code</option>
+            <option value="impact">Trace impact</option>
+            <option value="debug">Debug</option>
+            <option value="tests">Draft tests</option>
+            <option value="docs">Draft documentation</option>
+            {versions.length > 0 && (
+              <option value="compare">
+                Compare with {versions[0].sha?.slice(0, 8)}
+              </option>
+            )}
+          </select>
+          {previous && mode !== "search" && mode !== "compare" && (
+            <label style={{ display: "block" }}>
+              <input
+                type="checkbox"
+                checked={follow}
+                onChange={(e) => continueThread(e.target.checked)}
+              />{" "}
+              Follow up on {previous}
+            </label>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               const q = String(new FormData(e.currentTarget).get("q")).trim();
-              if (q) lookup.mutate(q);
+              if (mode === "compare") lookup.mutate("Compare");
+              else if (q) lookup.mutate(q);
             }}
           >
             <input
               name="q"
               aria-label="Search code"
-              placeholder="Enter a symbol or keywords"
-              maxLength={512}
-              required
+              placeholder={
+                mode === "search"
+                  ? "Enter a symbol or keywords"
+                  : "Ask about a symbol, file or error"
+              }
+              maxLength={384}
+              hidden={mode === "compare"}
+              required={mode !== "compare"}
             />
             <button className="primary" disabled={lookup.isPending}>
-              {lookup.isPending ? "Searching…" : "Search"}
+              {lookup.isPending
+                ? "Working…"
+                : mode === "search"
+                  ? "Search"
+                  : mode === "compare"
+                    ? "Compare"
+                    : "Ask"}
             </button>
           </form>
           {lookup.isError && (
             <p role="alert">Could not search this revision.</p>
           )}
-          {lookup.data?.length === 0 && (
+          {lookup.data?.draft && (
+            <section>
+              <small>
+                {lookup.data.route} · {lookup.data.inferenceMs} ms
+              </small>
+              {!!lookup.data.outputTokens && (
+                <p>
+                  AI draft · Verify against the source. Generated code is
+                  untested.
+                </p>
+              )}
+              <pre>{lookup.data.draft}</pre>
+              {!!lookup.data.edges?.length && (
+                <details>
+                  <summary>Direct imports ({lookup.data.edges.length})</summary>
+                  {lookup.data.edges.map((edge) => (
+                    <a
+                      key={edge.evidenceId}
+                      href={edge.url}
+                      rel="noreferrer"
+                      target="_blank"
+                    >
+                      {edge.path}:{edge.start} → {edge.target}
+                    </a>
+                  ))}
+                </details>
+              )}
+              {!!lookup.data.results.length && <h3>Source evidence</h3>}
+            </section>
+          )}
+          {lookup.data?.results.length === 0 && !lookup.data.draft && (
             <p>No matching source found in this revision.</p>
           )}
-          {lookup.data?.map((hit) => (
+          {lookup.data?.results.map((hit, index) => (
             <article key={hit.evidenceId}>
               <button
                 onClick={() => {
@@ -474,7 +581,7 @@ function Workspace({
                   dialog.current?.close();
                 }}
               >
-                {hit.path} · L{hit.start}–{hit.end}
+                [{index + 1}] {hit.path} · L{hit.start}–{hit.end}
                 <pre>{hit.snippet}</pre>
               </button>
               <a href={hit.url} target="_blank" rel="noreferrer">

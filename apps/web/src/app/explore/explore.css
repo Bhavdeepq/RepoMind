@@ -330,3 +330,20 @@
   padding: 10px;
   margin: 7px 0;
 }
+.explorer .code-search select {
+  max-width: 100%;
+  margin-top: 12px;
+}
+.explorer .code-search section details a {
+  display: block;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.explorer .code-search section pre {
+  max-height: 260px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.explorer .code-search form input[hidden] {
+  display: none;
+}
