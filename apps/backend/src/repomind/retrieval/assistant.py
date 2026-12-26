@@ -16,7 +16,7 @@ from sqlalchemy import text
 
 from repomind.ingest.index import local_db
 from repomind.retrieval.agents import coordinate
-from repomind.retrieval.lexical import Search, search
+from repomind.retrieval.lexical import Search, outside_revision, search
 from repomind.retrieval.local import infer
 from repomind.retrieval.providers import generate
 from repomind.retrieval.symbols import evidence
@@ -151,8 +151,15 @@ def prepare(engine, owner, job, q):
     with local_db(engine, owner) as db:
         if q.mode == "compare":
             return compare(db, job, q.base), None
-        query = (q.previous + " " + q.query).strip()
+        previous = "" if outside_revision(q.previous) or outside_revision(q.query) else q.previous
+        query = (previous + " " + q.query).strip()
         retrieval = search(db, job, Search(query=query, topK=10))
+        if retrieval.get("reason") == "outside revision":
+            return {
+                "results": [],
+                "draft": "This revision cannot establish live activity, past user actions or future decisions.",
+                "route": "outside revision",
+            }, None
         hits = retrieval["results"]
         if not hits:
             retrieval = search(db, job, Search(query=query, topK=10, mode="hybrid"))

@@ -2,10 +2,10 @@
   "summary": {
     "questions": 40,
     "answerable": 36,
-    "anyGroup": 27,
-    "allGroups": 17,
+    "anyGroup": 28,
+    "allGroups": 18,
     "negativeControls": 4,
-    "negativesReturningCandidates": 4
+    "negativesReturningCandidates": 0
   },
   "cases": [
     {
@@ -65,7 +65,7 @@
     {
       "id": "click-10",
       "required": 1,
-      "covered": 0,
+      "covered": 1,
       "candidates": 5
     },
     {
@@ -120,13 +120,13 @@
       "id": "click-19",
       "required": 0,
       "covered": 0,
-      "candidates": 5
+      "candidates": 0
     },
     {
       "id": "click-20",
       "required": 0,
       "covered": 0,
-      "candidates": 5
+      "candidates": 0
     },
     {
       "id": "ky-01",
@@ -240,13 +240,13 @@
       "id": "ky-19",
       "required": 0,
       "covered": 0,
-      "candidates": 5
+      "candidates": 0
     },
     {
       "id": "ky-20",
       "required": 0,
       "covered": 0,
-      "candidates": 5
+      "candidates": 0
     }
   ]
 }

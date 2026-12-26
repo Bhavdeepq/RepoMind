@@ -57,6 +57,30 @@ def file_weight(path, wants_tests):
     return 1.0
 
 
+def outside_revision(query):
+    """Recognize requests for observations or decisions absent from a static snapshot."""
+    q = " ".join(query.casefold().split())
+    if re.search(r"\b(source code|implementation|defined|documented|simulate|unit tests?)\b", q):
+        return False
+    return bool(
+        re.search(
+            r"\bwill (?:the |our )?(?:(?:next|future) )?(?:users?|developers?|maintainers?|team|customers?|i|we|they) "
+            r"(?:decide|choose|install|pick|select|purchase|adopt|release|deploy|prefer|buy)\b",
+            q,
+        )
+        or re.search(
+            r"\b(?:did|has|was|were)\b.*\b(?:last|previous|other|another) (?:person|user|customer|operator)\b",
+            q,
+        )
+        or (
+            re.search(r"\b(production|live|deployed|real users?)\b", q)
+            and re.search(
+                r"\b(yesterday|today|currently|right now|last (?:week|hour|month)|past \d+)\b", q
+            )
+        )
+    )
+
+
 def search(db, job, request):
     run = db.execute(
         text("SELECT repository,sha FROM public_runs WHERE id=:job AND state='ready' FOR SHARE"),
@@ -64,6 +88,8 @@ def search(db, job, request):
     ).first()
     if not run:
         raise HTTPException(404, "No published revision.")
+    if outside_revision(request.query):
+        return {"results": [], "method": request.mode, "reason": "outside revision"}
     words = set(terms(request.query)) - set(
         "a an is the in where what how do does to of for this are defined "
         "which who why when and or if on with its it by from into then that as be".split()
@@ -157,8 +183,11 @@ def search(db, job, request):
             symbol = cite["symbol"].casefold()
             if set(terms(cite["symbol"])) & expanded:
                 score *= 1.35
-            if symbol.rsplit(".", 1)[-1] in verbs:
+            leaf = cite["symbol"].rsplit(".", 1)[-1]
+            if leaf.casefold() in verbs:
                 score *= 4
+            elif verbs.intersection(terms(leaf)) and len(expanded.intersection(terms(leaf))) > 1:
+                score *= 2
             if any(q in cite["snippet"].casefold() for q in qualified):
                 score *= 2
             # A single common function name shouldn't outrank the whole question.
@@ -168,7 +197,27 @@ def search(db, job, request):
         declaration = cite["path"].endswith((".d.ts", ".d.cts", ".d.mts", ".pyi"))
         return exact, cite["path"].casefold() in identifiers, exact and not declaration, score
 
-    hits.sort(key=rank, reverse=True)
+    if literal:
+        hits.sort(key=rank, reverse=True)
+    else:
+        # Split functions can put a declaration and its implementation on opposite
+        # sides of a chunk boundary. Only borrow context from contiguous matches.
+        scores = [rank(hit) for hit in hits]
+        ranked = []
+        for i, hit in enumerate(hits):
+            cite = hit[3]
+            context = 0
+            for j in (i - 1, i + 1):
+                if not 0 <= j < len(hits):
+                    continue
+                neighbor = hits[j][3]
+                if neighbor["file"] == cite["file"] and (
+                    neighbor["end"] + 1 == cite["start"] or cite["end"] + 1 == neighbor["start"]
+                ):
+                    context = max(context, scores[j][-1])
+            bonus = min(0.45 * context, 0.3 * scores[i][-1])
+            ranked.append((hit, (*scores[i][:-1], scores[i][-1] + bonus)))
+        hits = [h for h, _ in sorted(ranked, key=lambda pair: pair[1], reverse=True)]
     if vectors is None:
         return {"results": [h[3] for h in hits[: request.topK]], "method": "lexical"}
     dense = [semantic[i] for i in vectors if i in semantic and vectors[i] >= 0.22]

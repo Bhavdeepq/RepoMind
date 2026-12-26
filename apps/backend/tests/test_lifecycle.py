@@ -113,6 +113,11 @@ def test_workspace_ownership_recovery_and_purge(desktop):
     assert hit["file"] == file_id and hit["start"] == 1 and SHA in hit["url"]
     assert c.post(url, headers=h, json={"query": "xxnomatch"}).json()["results"] == []
     ask = f"{WORK}/{job}/ask"
+    question = "How often did example run in production last week?"
+    for mode in ("lexical", "dense", "hybrid"):
+        response = c.post(url, headers=h, json={"query": question, "mode": mode}).json()
+        assert response["results"] == [] and response["reason"] == "outside revision"
+    assert "cannot establish" in c.post(ask, headers=h, json={"query": question}).text
     assert "declared in a.py" in c.post(ask, headers=h, json={"query": "where is example"}).text
     impact = c.post(ask, headers=h, json={"query": "What imports example?", "mode": "auto"})
     assert "Static import graph" in impact.text and "a.py" in impact.text

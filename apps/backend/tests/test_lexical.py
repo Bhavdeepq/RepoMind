@@ -1,7 +1,14 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from repomind.retrieval.lexical import Search, search
+from repomind.retrieval.lexical import Search, outside_revision, search
+
+
+def test_observations_and_predictions_are_distinct_from_code_behavior():
+    assert outside_revision("What will our team deploy next year?")
+    assert outside_revision("Which option did the previous operator use?")
+    assert not outside_revision("What will the user see after a failed request?")
+    assert not outside_revision("Where is the production retry policy defined?")
 
 
 def first_path(query, files=None):
