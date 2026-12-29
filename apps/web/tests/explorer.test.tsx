@@ -106,6 +106,12 @@ test("graph displays connected files and lets the user navigate", async () => {
   fireEvent.click(button);
   expect(await screen.findByLabelText("Select src/helper.py")).toBeTruthy();
   expect(screen.getByText(/2 unresolved import statements/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+  expect(screen.getByText("125%")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Folders (1)" }));
+  expect(screen.queryByLabelText("Select src/helper.py")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Select src"));
+  expect(screen.getByLabelText("Select src/helper.py")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Select src/helper.py"));
   expect((screen.getByLabelText("Graph file") as HTMLSelectElement).value).toBe(
     "src/helper.py",
