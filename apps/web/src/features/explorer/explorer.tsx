@@ -101,6 +101,13 @@ async function change(input: Action, root: string, csrf?: string) {
 export function Explorer({
   personal,
 }: { personal?: { login: string; csrfToken: string } } = {}) {
+  useEffect(() => {
+    const palette = localStorage.getItem("repomind-palette");
+    document.documentElement.dataset.palette =
+      palette && ["moss", "copper", "cobalt"].includes(palette)
+        ? palette
+        : "cobalt";
+  }, []);
   const root = personal ? "/workspace/indexes" : "/public/indexes";
   const scope = personal?.login ?? null;
   const [chosen, choose] = useState("");

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus, Maximize2, RotateCcw } from "lucide-react";
+import { Graph3D } from "./graph-3d";
 
 type Point = { x: number; y: number };
 export type GraphData = {
@@ -98,6 +99,7 @@ export function RepositoryGraph({
   onOpen: () => void;
 }) {
   const [compact, toggle] = useState(false);
+  const [threeD, setThreeD] = useState(false);
   const [offsets, move] = useState(new Map<string, Point>());
   const [camera, setCamera] = useState({ ...origin, z: 1 });
   const [filter, find] = useState("");
@@ -164,6 +166,12 @@ export function RepositoryGraph({
   return (
     <div className="graph-content">
       <div className="graph-tools">
+        <button aria-pressed={!threeD} onClick={() => setThreeD(false)}>
+          2D map
+        </button>
+        <button aria-pressed={threeD} onClick={() => setThreeD(true)}>
+          3D view
+        </button>
         <button aria-pressed={!compact} onClick={() => switchMode(false)}>
           Files ({data.nodes.length})
         </button>
@@ -224,8 +232,10 @@ export function RepositoryGraph({
           ))}
         </div>
       </details>
+      {threeD && <Graph3D data={data} current={current} onSelect={onSelect} />}
       <svg
         ref={svg}
+        style={{ display: threeD ? "none" : undefined }}
         className="repo-map"
         viewBox={`0 0 ${map.width} ${map.height}`}
         aria-label="Repository import map"

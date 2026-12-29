@@ -12,6 +12,8 @@ After the native setup below, open **Search or ask** in the [explorer](http://12
 
 Choose **Repository graph** to see every indexed file grouped by folder. Arrows point from the importing file to the imported file. **Folders** combines imports between directories. Select a folder to return to its files. Scroll to zoom, drag the background to pan, or drag a node to move it. **Locate** centers the selected file, **Fit** returns to the overview and **Reset** restores the layout. Select a connection and choose **Open selected file** to inspect the code. Only statically resolved imports are shown. External and dynamic imports can remain unresolved.
 
+Choose **3D view** to rotate a spatial view of the same indexed files and resolved imports. Hover over a dot to see its path or click it to select a file. Use the file selector for keyboard navigation and return to **2D map** to inspect import directions. The 3D view requires WebGL and disables automatic rotation when reduced motion is requested. Choose a color palette on the home page. The choice is saved on this device.
+
 Run these commands from the project root in PowerShell 7. The model setup downloads pinned safetensors once, about 3.3 GB total. The two evaluation commands require a running native API and the Click and Ky development heads in [the manifest](evaluation/datasets/manifest.json).
 
 ```powershell

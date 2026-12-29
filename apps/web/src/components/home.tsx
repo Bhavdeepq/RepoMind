@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -21,6 +21,16 @@ import { Stack } from "./stack";
 
 export function Home({ dashboard = false }: { dashboard?: boolean }) {
   const [light, toggle] = useState(false);
+  const [palette, setPalette] = useState("cobalt");
+  useEffect(() => {
+    const stored = localStorage.getItem("repomind-palette");
+    if (stored && ["moss", "copper", "cobalt"].includes(stored))
+      setPalette(stored);
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.palette = palette;
+    localStorage.setItem("repomind-palette", palette);
+  }, [palette]);
   const [panel, setPanel] = useState<"setup" | "design">("setup");
   const dialog = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
@@ -62,6 +72,18 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
           <button className="navlink" onClick={() => open("setup")}>
             Setup
           </button>
+          <label className="palette-picker">
+            Color
+            <select
+              aria-label="Color palette"
+              value={palette}
+              onChange={(e) => setPalette(e.target.value)}
+            >
+              <option value="moss">Moss & Lime</option>
+              <option value="copper">Midnight & Copper</option>
+              <option value="cobalt">Ink & Cobalt</option>
+            </select>
+          </label>
           <button
             className="theme"
             aria-label={light ? "Use dark theme" : "Use light theme"}
@@ -101,17 +123,16 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
           <section className="hero">
             <div className="intro">
               <span className="eyebrow">
-                <span className="dash" />
-                Codebase intelligence
+                <span className="dash" />A clearer view of your code
               </span>
               <h1>
-                Understand
+                Every codebase
                 <br />
-                your codebase<span>.</span>
+                has a story<span>.</span>
               </h1>
               <p>
                 {health.data?.localPublicIndex
-                  ? "Explore a public GitHub repository by file, symbol and commit. Inspect the original source, line by line."
+                  ? "Find your way around any public repository. See how the pieces connect, ask questions, and follow every answer back to the code."
                   : "Start with read-only GitHub access. Review which repositories RepoMind can see before sharing any source code."}
               </p>
               {dashboard && !user.isPending && (
@@ -120,7 +141,7 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
               <div className="actions">
                 {health.data?.localPublicIndex ? (
                   <Link className="primary" href="/explore">
-                    Explore repositories <ArrowRight size={18} />
+                    Explore a repository <ArrowRight size={18} />
                   </Link>
                 ) : signedIn ? (
                   <a className="primary" href="/dashboard">
@@ -143,7 +164,40 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
               </div>
             </div>
             <div className="illustration">
+              <span className="art-label art-label-top">
+                01 / THE BIG PICTURE
+              </span>
               <Stack />
+              <span className="art-label art-label-bottom">
+                A LITTLE CLARITY GOES A LONG WAY ↗
+              </span>
+            </div>
+          </section>
+          <section className="journey" aria-label="How to get started">
+            <div className="journey-heading">
+              <span>THE SIMPLE VERSION</span>
+              <h2>From unfamiliar to understood.</h2>
+              <p>Three small steps to seeing the whole picture.</p>
+            </div>
+            <div className="journey-step">
+              <span>01</span>
+              <h3>Bring a repository</h3>
+              <p>
+                Choose any public GitHub project. We’ll organize its files for
+                you.
+              </p>
+            </div>
+            <div className="journey-step">
+              <span>02</span>
+              <h3>Explore the connections</h3>
+              <p>Follow the visual map to see how different files relate.</p>
+            </div>
+            <div className="journey-step">
+              <span>03</span>
+              <h3>Ask away</h3>
+              <p>
+                Ask a question in your own words and check the linked source.
+              </p>
             </div>
           </section>
           <section className="status" aria-label="Connection status">

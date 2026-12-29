@@ -5,6 +5,42 @@
   font-size: 14px;
   overflow: hidden;
 }
+.graph-3d {
+  width: 100%;
+  height: clamp(310px, 52dvh, 760px);
+  background: radial-gradient(ellipse at center, #263b30, #111711 70%);
+  border: 1px solid #465440;
+  border-radius: 10px;
+  overflow: hidden;
+  touch-action: none;
+}
+.graph-3d canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+}
+.graph-3d canvas:active {
+  cursor: grabbing;
+}
+.graph-3d-help {
+  font-size: 12px !important;
+  margin: 0;
+}
+html[data-palette="copper"] .explorer {
+  --bg: #111a23;
+  --panel: #202e39;
+  --accent: #eead7b;
+  --border: #e6ddd032;
+  --fg: #fbf1e3;
+}
+html[data-palette="cobalt"] .explorer {
+  --bg: #11151e;
+  --panel: #20293a;
+  --accent: #94b4ff;
+  --border: #d9e3ff30;
+  --fg: #f5f6ff;
+}
 .explorer header,
 .explorer .tools,
 .explorer .facts,
@@ -477,6 +513,52 @@
 .graph-list span {
   color: #ffab76;
   min-width: 100px;
+}
+.explorer {
+  --bg: #151712;
+  --panel: #22251e;
+  --accent: #d4ed91;
+  --border: #e3dfc92d;
+  --fg: #f4f1e6;
+  background: var(--bg);
+}
+.explorer header {
+  background: #191c16;
+}
+.explorer .browser-pane,
+.explorer .outline-pane {
+  background: #1c1f19;
+}
+.explorer .source-pane h2,
+.explorer footer {
+  background: #20231d;
+}
+.explorer .facts {
+  background: #1a1d17;
+}
+.explorer .search-trigger {
+  color: var(--accent);
+}
+.explorer .rows button:hover {
+  background: #d4ed9114;
+}
+.explorer .rows button[aria-pressed="true"] {
+  background: #d4ed911b;
+  color: #e7f7bd;
+}
+.explorer .rows button[aria-pressed="true"] svg,
+.explorer .mobile-tabs [aria-pressed="true"] {
+  color: var(--accent);
+  background: #d4ed9114;
+}
+.explorer .graph-tools button[aria-pressed="true"] {
+  background: #364124;
+  border-color: #b9d784;
+  color: #e4f4b9;
+}
+.explorer .repo-map {
+  background-color: #111711;
+  border-color: #465440;
 }
 @media (max-width: 640px) {
   .explorer .graph-dialog {
