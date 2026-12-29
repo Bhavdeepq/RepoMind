@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   BookOpen,
@@ -392,6 +392,8 @@ function Workspace({
   csrf?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const graphDialog = useRef<HTMLDialogElement>(null);
+  const [graphOpen, setGraphOpen] = useState(false);
   const [citation, select] = useState({ line: 1, n: 0 });
   const [mode, chooseMode] = useState("lexical");
   const stats = useQuery({
@@ -507,7 +509,25 @@ function Workspace({
     queryKey: ["files", run.id],
     queryFn: () => read<FileRow[]>(base),
   });
+  const graph = useQuery({
+    queryKey: ["graph", root, run.id],
+    queryFn: () =>
+      read<{
+        nodes: { id: string; path: string }[];
+        edges: { source: string; target: string }[];
+        unresolved: number;
+      }>(root + "/" + run.id + "/graph"),
+    enabled: graphOpen,
+  });
   const list = files.data ?? [];
+  useEffect(() => {
+    if (graphOpen && !path && graph.data?.edges.length) {
+      const first = graph.data.nodes.find(
+        (node) => node.path === graph.data?.edges[0].source,
+      );
+      if (first) setPath(first.id);
+    }
+  }, [graphOpen, graph.data, path]);
   const file =
     list.find((f) => f.id === path) ??
     list.find((f) => /^readme\.md$/i.test(f.path)) ??
@@ -526,6 +546,53 @@ function Workspace({
   return (
     <>
       <div className="facts">
+        <button
+          className="search-trigger"
+          onClick={() => {
+            setGraphOpen(true);
+            graphDialog.current?.showModal();
+          }}
+        >
+          <Layers size={15} /> Repository graph
+        </button>
+        <dialog
+          ref={graphDialog}
+          className="code-search graph-dialog"
+          aria-labelledby="graph-title"
+          onClose={() => setGraphOpen(false)}
+        >
+          <button
+            className="close"
+            aria-label="Close graph"
+            onClick={() => graphDialog.current?.close()}
+          >
+            <X size={18} />
+          </button>
+          <h2 id="graph-title">Repository graph</h2>
+          <p>
+            Static file imports at {run.sha?.slice(0, 8)}. Arrows point from
+            importer to imported file. Dynamic and external imports may be
+            unresolved.
+          </p>
+          {graph.isError ? (
+            <p>Could not load the graph.</p>
+          ) : graph.data && file ? (
+            <RepositoryGraph
+              data={graph.data}
+              current={file.path}
+              onSelect={(id) => {
+                setPath(id);
+                select({ line: 1, n: citation.n + 1 });
+              }}
+              onOpen={() => {
+                graphDialog.current?.close();
+                show("Source");
+              }}
+            />
+          ) : (
+            <p>Loading graph…</p>
+          )}
+        </dialog>
         <button
           className="search-trigger"
           onClick={() => dialog.current?.showModal()}
@@ -883,6 +950,170 @@ function Workspace({
         )}
       </div>
     </>
+  );
+}
+
+function RepositoryGraph({
+  data,
+  current,
+  onSelect,
+  onOpen,
+}: {
+  data: {
+    nodes: { id: string; path: string }[];
+    edges: { source: string; target: string }[];
+    unresolved: number;
+  };
+  current: string;
+  onSelect: (id: string) => void;
+  onOpen: () => void;
+}) {
+  const [filter, setFilter] = useState("");
+  const neighbors = data.edges.filter(
+    (e) => e.source === current || e.target === current,
+  );
+  const related = Array.from(
+    new Set(neighbors.map((e) => (e.source === current ? e.target : e.source))),
+  );
+  const visible = related.slice(0, 16);
+  const points = visible.map((path, i) => {
+    const angle = (i * 2 * Math.PI) / visible.length - Math.PI / 2;
+    return {
+      path,
+      x: 400 + 280 * Math.cos(angle),
+      y: 240 + 175 * Math.sin(angle),
+    };
+  });
+  return (
+    <div className="graph-content">
+      <label>
+        Find a file
+        <select
+          aria-label="Graph file"
+          value={current}
+          onChange={(e) => {
+            const node = data.nodes.find((n) => n.path === e.target.value);
+            if (node) onSelect(node.id);
+          }}
+        >
+          {data.nodes.map((node) => (
+            <option key={node.id} value={node.path}>
+              {node.path}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p>
+        {neighbors.length} resolved connections · {data.unresolved} unresolved
+        import statements across this revision
+        {related.length > visible.length
+          ? ` · showing first ${visible.length} of ${related.length} connected files`
+          : ""}
+      </p>
+      <svg
+        viewBox="0 0 800 480"
+        role="img"
+        aria-label="Import relationships for selected file"
+      >
+        <defs>
+          <marker
+            id="graph-arrow"
+            viewBox="0 0 10 10"
+            refX="8"
+            refY="5"
+            markerWidth="6"
+            markerHeight="6"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#ff9c70" />
+          </marker>
+        </defs>
+        {points.map((p) => {
+          const outbound = neighbors.some(
+            (e) => e.source === current && e.target === p.path,
+          );
+          const inbound = neighbors.some(
+            (e) => e.target === current && e.source === p.path,
+          );
+          return (
+            <line
+              key={p.path}
+              x1="400"
+              y1="240"
+              x2={p.x}
+              y2={p.y}
+              stroke="#ff9c70"
+              strokeWidth="2"
+              markerEnd={outbound ? "url(#graph-arrow)" : undefined}
+              markerStart={inbound ? "url(#graph-arrow)" : undefined}
+            />
+          );
+        })}
+        <circle cx="400" cy="240" r="12" fill="#ff7633">
+          <title>{current}</title>
+        </circle>
+        <text x="400" y="267" textAnchor="middle" fill="white">
+          {current.split("/").pop()}
+        </text>
+        {points.map((p) => (
+          <g
+            key={p.path}
+            role="button"
+            tabIndex={0}
+            aria-label={`Select ${p.path}`}
+            onClick={() => {
+              const node = data.nodes.find((n) => n.path === p.path);
+              if (node) onSelect(node.id);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                const node = data.nodes.find((n) => n.path === p.path);
+                if (node) onSelect(node.id);
+              }
+            }}
+          >
+            <circle cx={p.x} cy={p.y} r="10" fill="#78b3df">
+              <title>{p.path}</title>
+            </circle>
+            <text x={p.x} y={p.y + 23} textAnchor="middle" fill="white">
+              {p.path.split("/").pop()}
+            </text>
+          </g>
+        ))}
+      </svg>
+      {!related.length && (
+        <p>No resolved imports connect this file. Select another file.</p>
+      )}
+      <button onClick={onOpen}>Open selected file</button>
+      <label>
+        Filter connected files{" "}
+        <input
+          aria-label="Filter connected files"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+      </label>
+      <ul>
+        {related
+          .filter((path) => path.toLowerCase().includes(filter.toLowerCase()))
+          .map((path) => (
+            <li key={path}>
+              <button
+                onClick={() => {
+                  const node = data.nodes.find((n) => n.path === path);
+                  if (node) onSelect(node.id);
+                }}
+              >
+                {path}
+              </button>{" "}
+              {neighbors.some((e) => e.source === current && e.target === path)
+                ? "imports"
+                : "imported by"}
+            </li>
+          ))}
+      </ul>
+    </div>
   );
 }
 

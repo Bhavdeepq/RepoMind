@@ -1,3 +1,4 @@
+import hashlib
 import io
 import os
 import tarfile
@@ -35,6 +36,21 @@ def bundle(files, commit=SHA):
             item.size = len(data)
             archive.addfile(item, io.BytesIO(data))
     return Snapshot(1, commit, output.getvalue())
+
+
+def test_archive_crlf_conversion_must_match_git_blob():
+    original = b"print('hello')\n"
+    snapshot = bundle({"script.py": original.replace(b"\n", b"\r\n")})
+    digest = hashlib.sha1(f"blob {len(original)}\0".encode() + original, usedforsecurity=False)
+    blobs = {"script.py": (digest.hexdigest(), len(original))}
+    verified = Snapshot(1, SHA, snapshot.payload, SHA, blobs)
+    files, _ = unpack(verified, lambda: None)
+    assert files["script.py"][1] == original
+    with pytest.raises(Rejected):
+        unpack(
+            Snapshot(1, SHA, snapshot.payload, SHA, {"script.py": ("0" * 40, len(original))}),
+            lambda: None,
+        )
 
 
 @pytest.mark.parametrize(

@@ -128,15 +128,20 @@ def unpack(snapshot: Snapshot, checkpoint):
                 skipped["link or special"] += 1
                 continue
             path = "/".join(parts[1:])
+            normalized = None
             if snapshot.blobs is not None:
                 expected = remaining.pop(path, None)
-                if not expected or expected[1] != member.size:
+                if not expected:
                     raise Rejected("Archive differs from Git tree.")
                 # Git's object identifier covers the type, length and original bytes.
-                digest = hashlib.sha1(f"blob {member.size}\0".encode(), usedforsecurity=False)
                 with tar.extractfile(member) as blob:
-                    while piece := blob.read(65536):
-                        digest.update(piece)
+                    data = blob.read()
+                if len(data) != expected[1]:
+                    normalized = data.replace(b"\r\n", b"\n")
+                    if len(normalized) != expected[1]:
+                        raise Rejected("Archive differs from Git tree.")
+                    data = normalized
+                digest = hashlib.sha1(f"blob {len(data)}\0".encode() + data, usedforsecurity=False)
                 if digest.hexdigest() != expected[0]:
                     raise Rejected("Git blob identity mismatch.")
             if parts[-1] == ".gitignore" and member.size > 16384:
@@ -156,7 +161,7 @@ def unpack(snapshot: Snapshot, checkpoint):
             if reason:
                 skipped[reason] += 1
                 continue
-            data = tar.extractfile(member).read()
+            data = normalized if normalized is not None else tar.extractfile(member).read()
             if b"\0" in data or data.startswith(b"version https://git-lfs.github.com/spec/"):
                 skipped["binary or LFS"] += 1
             elif data.count(b"\n") > 30000:

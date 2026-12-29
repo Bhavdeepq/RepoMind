@@ -111,6 +111,10 @@ def test_workspace_ownership_recovery_and_purge(desktop):
     url = f"{WORK}/{job}/search"
     hit = c.post(url, headers=h, json={"query": "where is example defined"}).json()["results"][0]
     assert hit["file"] == file_id and hit["start"] == 1 and SHA in hit["url"]
+    graph = c.get(f"{WORK}/{job}/graph")
+    assert graph.status_code == 200
+    assert any(node["id"] == file_id for node in graph.json()["nodes"])
+    assert c.get(f"{API}/{job}/graph").status_code == 404
     assert c.post(url, headers=h, json={"query": "xxnomatch"}).json()["results"] == []
     ask = f"{WORK}/{job}/ask"
     question = "How often did example run in production last week?"

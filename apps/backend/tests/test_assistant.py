@@ -7,6 +7,18 @@ def test_graph_resolves_relative_imports_only():
     assert assistant.resolve("lib/main.ts", "import x from './helper.js'", paths) == "lib/helper.ts"
     assert assistant.resolve("src/app/main.py", "from .code import run", paths) == "src/app/code.py"
     assert assistant.resolve("lib/main.ts", "import x from 'external'", paths) is None
+    python_paths = {"apps/backend/src/repomind/security/sessions.py"}
+    assert assistant.resolve(
+        "apps/backend/src/main.py", "from repomind.security.sessions import identity", python_paths
+    ) == next(iter(python_paths))
+    assert (
+        assistant.resolve(
+            "main.py",
+            "from repomind.security.sessions import identity",
+            python_paths | {"other/src/repomind/security/sessions.py"},
+        )
+        is None
+    )
 
 
 def test_investigators_are_bounded():

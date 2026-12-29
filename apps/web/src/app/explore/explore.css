@@ -374,3 +374,43 @@
 .thread-tools label input {
   accent-color: var(--accent);
 }
+.explorer .graph-dialog {
+  width: min(950px, 95vw);
+  max-width: 950px;
+}
+.explorer .graph-content {
+  display: grid;
+  gap: 12px;
+}
+.explorer .graph-content label {
+  display: grid;
+  gap: 6px;
+}
+.explorer .graph-content select,
+.explorer .graph-content input {
+  width: 100%;
+  color: #eee;
+  background: #202125;
+  padding: 8px;
+}
+.explorer .graph-content svg {
+  width: 100%;
+  min-height: 270px;
+  background: #151619;
+  border: 1px solid #454545;
+}
+.explorer .graph-content svg text {
+  font: 12px sans-serif;
+  pointer-events: none;
+}
+.explorer .graph-content svg g {
+  cursor: pointer;
+}
+.explorer .graph-content svg g:focus circle {
+  stroke: white;
+  stroke-width: 4;
+}
+.explorer .graph-content ul {
+  max-height: 160px;
+  overflow: auto;
+}

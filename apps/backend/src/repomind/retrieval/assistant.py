@@ -61,6 +61,10 @@ def resolve(path, statement, paths):
             for s in (".ts", ".tsx", ".js", ".jsx", "/index.ts", "/index.js")
         ]
     found = {name for name in names if name in paths}
+    if not found and path.endswith(".py") and level == 0:
+        # Repositories often place Python packages below a project-specific src
+        # directory. Resolve only a unique suffix among indexed files.
+        found = {path for path in paths for name in names if path.endswith("/" + name)}
     return next(iter(found)) if len(found) == 1 else None
 
 

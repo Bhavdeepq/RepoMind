@@ -12,7 +12,7 @@ from sqlalchemy import text
 
 from repomind.ingest.github import Target
 from repomind.ingest.index import ACTIVE, enqueue, local_db
-from repomind.retrieval.assistant import Question, prepare, stream
+from repomind.retrieval.assistant import Question, prepare, resolve, stream
 from repomind.retrieval.lexical import Search, search
 from repomind.retrieval.vector import MODEL
 from repomind.retrieval.workflow import plan, review
@@ -222,6 +222,37 @@ def ask(request: Request, job: UUID, query: Question):
                 )
 
     return StreamingResponse(stream(data, payload, log), media_type="text/event-stream")
+
+
+@router.get("/indexes/{job}/graph")
+def import_graph(request: Request, job: UUID):
+    with local_db(request.app.state.engine, request.state.owner) as db:
+        if not db.scalar(
+            text("SELECT 1 FROM public_runs WHERE id=:id AND state='ready'"), {"id": job}
+        ):
+            raise HTTPException(404, "Index unavailable.")
+        rows = db.execute(
+            text(
+                "SELECT id,path,analysis->'imports' AS imports FROM public_sources "
+                "WHERE run_id=:id ORDER BY path"
+            ),
+            {"id": job},
+        ).all()
+        paths = {row.path for row in rows}
+        edges = set()
+        unresolved = 0
+        for row in rows:
+            for item in row.imports:
+                target = resolve(row.path, item["text"], paths)
+                if target:
+                    edges.add((row.path, target))
+                else:
+                    unresolved += 1
+        return {
+            "nodes": [{"id": str(row.id), "path": row.path} for row in rows],
+            "edges": [{"source": source, "target": target} for source, target in sorted(edges)],
+            "unresolved": unresolved,
+        }
 
 
 @router.get("/indexes/{job}/files")

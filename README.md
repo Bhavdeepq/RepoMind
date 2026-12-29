@@ -6,6 +6,8 @@ RepoMind is a read-only codebase explorer built with Next.js, FastAPI, PostgreSQ
 
 After the native setup below, open **Search or ask** in the [explorer](http://127.0.0.1:3000/explore). Try `Where is Axios.request defined?` on axios/axios. Select a source reference to jump to the matching line. Follow-up mode includes up to 120 characters from the last question for the current revision. Compare uses the most recent other indexed commit of the same repository.
 
+Choose **Repository graph** to explore statically resolved imports for an indexed revision. Select a file to center it, select a connected node to follow the relationship, and use **Open selected file** to inspect its source. Arrows point from the importing file to the imported file. The graph shows up to 16 neighboring nodes at once and lists all connected files below. The unresolved count includes external and dynamic imports. An absent edge does not prove a dependency is absent.
+
 Run these commands from the project root in PowerShell 7. The model setup downloads pinned safetensors once, about 3.3 GB total. The two evaluation commands require a running native API and the Click and Ky development heads in [the manifest](evaluation/datasets/manifest.json).
 
 ```powershell

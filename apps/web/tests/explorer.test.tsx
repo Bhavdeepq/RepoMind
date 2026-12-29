@@ -34,9 +34,16 @@ afterEach(() => {
 function mount(
   runs: object[],
   personal?: { login: string; csrfToken: string },
+  graphFixture = false,
 ) {
   const request = vi.fn(async (url: string, options: RequestInit) => {
     if (url.endsWith("/history")) return Response.json([]);
+    if (url.endsWith("/graph"))
+      return Response.json({
+        nodes: [file, { id: "g", path: "src/helper.py" }],
+        edges: [{ source: file.path, target: "src/helper.py" }],
+        unresolved: 2,
+      });
     if (url.endsWith("/ask"))
       return new Response(
         "event: progress\ndata: {}\n\nevent: answer\ndata: " +
@@ -59,7 +66,12 @@ function mount(
           "\n\n",
       );
     if (options.method === "POST") return Response.json({ id: "new" });
-    if (url.endsWith("/files")) return Response.json([file]);
+    if (url.endsWith("/files"))
+      return Response.json(
+        graphFixture
+          ? [file, { ...file, id: "g", path: "src/helper.py" }]
+          : [file],
+      );
     if (url.endsWith("/files/f"))
       return Response.json({
         ...file,
@@ -81,6 +93,24 @@ function mount(
   );
   return request;
 }
+
+test("graph displays connected files and lets the user navigate", async () => {
+  mount([job], undefined, true);
+  const button = await screen.findByRole("button", {
+    name: "Repository graph",
+  });
+  const dialog = document.querySelector(
+    'dialog[aria-labelledby="graph-title"]',
+  ) as HTMLDialogElement;
+  dialog.showModal = () => dialog.setAttribute("open", "");
+  fireEvent.click(button);
+  expect(await screen.findByLabelText("Select src/helper.py")).toBeTruthy();
+  expect(screen.getByText(/2 unresolved import statements/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Select src/helper.py"));
+  expect((screen.getByLabelText("Graph file") as HTMLSelectElement).value).toBe(
+    "src/helper.py",
+  );
+});
 
 test("workspace deletion needs explicit confirmation and a scoped CSRF token", async () => {
   const request = mount([job], { login: "user", csrfToken: "csrf" });
@@ -111,7 +141,9 @@ test("workspace deletion needs explicit confirmation and a scoped CSRF token", a
 test("local answer links to a pinned file line", async () => {
   mount([job]);
   await screen.findByTitle("function · hello");
-  const modal = document.querySelector("dialog")!;
+  const modal = document.querySelector<HTMLDialogElement>(
+    'dialog[aria-labelledby="search-title"]',
+  )!;
   modal.setAttribute("open", "");
   modal.close = () => modal.removeAttribute("open");
   fireEvent.change(screen.getByLabelText("Task"), {
@@ -130,7 +162,9 @@ test("opt-in answers resume only in the selected revision and can be cleared", a
   sessionStorage.clear();
   mount([job]);
   await screen.findByTitle("function · hello");
-  document.querySelector("dialog")!.setAttribute("open", "");
+  document
+    .querySelector('dialog[aria-labelledby="search-title"]')!
+    .setAttribute("open", "");
   fireEvent.click(screen.getByLabelText(/Save answers in local database/));
   fireEvent.change(screen.getByLabelText("Task"), {
     target: { value: "auto" },
@@ -147,7 +181,9 @@ test("opt-in answers resume only in the selected revision and can be cleared", a
   cleanup();
   mount([job]);
   await screen.findByTitle("function · hello");
-  document.querySelector("dialog")!.setAttribute("open", "");
+  document
+    .querySelector('dialog[aria-labelledby="search-title"]')!
+    .setAttribute("open", "");
   fireEvent.change(screen.getByLabelText("Resume question"), {
     target: { value: "0" },
   });
