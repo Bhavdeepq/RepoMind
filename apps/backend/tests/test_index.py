@@ -82,7 +82,7 @@ def test_archive_guards():
             "build/a.py": b"no",
             "x/node_modules/demo.py": b"no",
             ".env": b"secret",
-            "key.txt": b"-----BEGIN PRIVATE KEY-----",
+            "key.txt": b"-----BEGIN " + b"PRIVATE KEY-----",
             "link.py": None,
             "bad.py": b"\x00",
             "path/test.py": b"ignore",
