@@ -43,6 +43,10 @@ function mount(
         nodes: [file, { id: "g", path: "src/helper.py" }],
         edges: [{ source: file.path, target: "src/helper.py" }],
         unresolved: 2,
+        resolved: 1,
+        standard: 4,
+        external: 3,
+        missing: [{ path: file.path, line: 1 }],
       });
     if (url.endsWith("/ask"))
       return new Response(
@@ -106,6 +110,8 @@ test("graph displays connected files and lets the user navigate", async () => {
   fireEvent.click(button);
   expect(await screen.findByLabelText("Select src/helper.py")).toBeTruthy();
   expect(screen.getByText(/2 unresolved import statements/)).toBeTruthy();
+  fireEvent.click(screen.getByText(/2 unresolved import statements/));
+  expect(screen.getByText(/hello world.py · L1/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
   expect(screen.getByText("125%")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Folders (1)" }));

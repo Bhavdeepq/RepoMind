@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { read } from "@/lib/api";
 import { Viewer } from "./viewer";
-import { RepositoryGraph } from "./repository-graph";
+import { RepositoryGraph, type GraphData } from "./repository-graph";
 
 type Job = {
   id: string;
@@ -512,12 +512,7 @@ function Workspace({
   });
   const graph = useQuery({
     queryKey: ["graph", root, run.id],
-    queryFn: () =>
-      read<{
-        nodes: { id: string; path: string }[];
-        edges: { source: string; target: string }[];
-        unresolved: number;
-      }>(root + "/" + run.id + "/graph"),
+    queryFn: () => read<GraphData>(root + "/" + run.id + "/graph"),
     enabled: graphOpen,
   });
   const list = files.data ?? [];
@@ -572,8 +567,7 @@ function Workspace({
           <h2 id="graph-title">Repository graph</h2>
           <p>
             Static file imports at {run.sha?.slice(0, 8)}. Arrows point from
-            importer to imported file. Dynamic and external imports may be
-            unresolved.
+            importer to imported file. Scroll to zoom or drag to reposition.
           </p>
           {graph.isError ? (
             <p>Could not load the graph.</p>
@@ -581,9 +575,9 @@ function Workspace({
             <RepositoryGraph
               data={graph.data}
               current={file.path}
-              onSelect={(id) => {
+              onSelect={(id, line = 1) => {
                 setPath(id);
-                select({ line: 1, n: citation.n + 1 });
+                select({ line, n: citation.n + 1 });
               }}
               onOpen={() => {
                 graphDialog.current?.close();

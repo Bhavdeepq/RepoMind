@@ -3,7 +3,6 @@
 import asyncio
 import hashlib
 import json
-import posixpath
 import re
 import time
 from typing import Literal
@@ -16,6 +15,7 @@ from sqlalchemy import text
 
 from repomind.ingest.index import local_db
 from repomind.retrieval.agents import coordinate
+from repomind.retrieval.imports import Imports, config
 from repomind.retrieval.lexical import Search, outside_revision, search
 from repomind.retrieval.local import infer
 from repomind.retrieval.providers import generate
@@ -35,37 +35,8 @@ class Question(BaseModel):
 
 
 def resolve(path, statement, paths):
-    directory = posixpath.dirname(path)
-    if path.endswith(".py"):
-        match = re.match(r"(?:from|import)\s+([.\w]+)", statement)
-        if not match:
-            return None
-        mod = match[1]
-        level = len(mod) - len(mod.lstrip("."))
-        stem = mod.lstrip(".").replace(".", "/")
-        roots = (
-            [posixpath.join(directory, "../" * (level - 1), stem)]
-            if level
-            else [stem, "src/" + stem]
-        )
-        names = [posixpath.normpath(r + s) for r in roots for s in (".py", "/__init__.py")]
-    else:
-        match = re.search(r"""['"](\.[^'"]+)['"]""", statement)
-        if not match:
-            return None
-        stem = posixpath.normpath(posixpath.join(directory, match[1]))
-        if stem in paths:
-            return stem
-        names = [
-            stem.removesuffix(".js") + s
-            for s in (".ts", ".tsx", ".js", ".jsx", "/index.ts", "/index.js")
-        ]
-    found = {name for name in names if name in paths}
-    if not found and path.endswith(".py") and level == 0:
-        # Repositories often place Python packages below a project-specific src
-        # directory. Resolve only a unique suffix among indexed files.
-        found = {path for path in paths for name in names if path.endswith("/" + name)}
-    return next(iter(found)) if len(found) == 1 else None
+    targets, _ = Imports(paths).identify(path, statement)
+    return next(iter(targets)) if len(targets) == 1 else None
 
 
 def traverse(edges, root):
@@ -97,11 +68,12 @@ def graph(db, job, seed, repo):
         {"job": job},
     ).all()
     paths = {r.path for r in rows}
+    resolver = Imports(paths, config(db, job))
     edges = []
     for row in rows:
         for item in row.imports:
-            target = resolve(row.path, item["text"], paths)
-            if target:
+            targets, _ = resolver.identify(row.path, item["text"])
+            for target in sorted(targets):
                 line = item["line"]
                 edges.append(
                     {

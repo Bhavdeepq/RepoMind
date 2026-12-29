@@ -2,10 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus, Maximize2, RotateCcw } from "lucide-react";
 
 type Point = { x: number; y: number };
-type Data = {
+export type GraphData = {
   nodes: { path: string; id: string }[];
   edges: { source: string; target: string }[];
   unresolved: number;
+  standard: number;
+  external: number;
+  resolved: number;
+  missing: { path: string; line: number }[];
 };
 const colors = [
   "#70c9ea",
@@ -19,7 +23,7 @@ const folder = (path: string) =>
   path.slice(0, Math.max(0, path.lastIndexOf("/"))) || ".";
 const origin = { x: 0, y: 0 };
 
-function layout(data: Data, compact: boolean) {
+function layout(data: GraphData, compact: boolean) {
   const groups = new Map<string, string[]>();
   for (const { path } of data.nodes) {
     const key = folder(path);
@@ -88,9 +92,9 @@ export function RepositoryGraph({
   onSelect,
   onOpen,
 }: {
-  data: Data;
+  data: GraphData;
   current: string;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, line?: number) => void;
   onOpen: () => void;
 }) {
   const [compact, toggle] = useState(false);
@@ -199,10 +203,27 @@ export function RepositoryGraph({
         <button onClick={onOpen}>Open selected file</button>
       </div>
       <small>
-        {data.edges.length} file connections · {data.unresolved} unresolved
-        import statements · Scroll to zoom, drag the background to pan or a node
-        to reposition it.
+        {data.edges.length} file connections · Import statements by origin ·{" "}
+        {data.resolved} local · {data.standard} Python standard library ·{" "}
+        {data.external} external
       </small>
+      <details className="import-gaps">
+        <summary>{data.unresolved} unresolved import statements</summary>
+        {data.unresolved > 100 && <p>Showing the first 100 locations.</p>}
+        <div className="graph-list">
+          {data.missing?.map(({ path, line }, index) => (
+            <button
+              key={index}
+              onClick={() => {
+                onSelect(ids.get(path)!, line);
+                onOpen();
+              }}
+            >
+              {path} · L{line}
+            </button>
+          ))}
+        </div>
+      </details>
       <svg
         ref={svg}
         className="repo-map"

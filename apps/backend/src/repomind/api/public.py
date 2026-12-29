@@ -12,7 +12,8 @@ from sqlalchemy import text
 
 from repomind.ingest.github import Target
 from repomind.ingest.index import ACTIVE, enqueue, local_db
-from repomind.retrieval.assistant import Question, prepare, resolve, stream
+from repomind.retrieval.assistant import Question, prepare, stream
+from repomind.retrieval.imports import Imports, config
 from repomind.retrieval.lexical import Search, search
 from repomind.retrieval.vector import MODEL
 from repomind.retrieval.workflow import plan, review
@@ -240,18 +241,22 @@ def import_graph(request: Request, job: UUID):
         ).all()
         paths = {row.path for row in rows}
         edges = set()
-        unresolved = 0
+        resolver = Imports(paths, config(db, job))
+        counts = dict.fromkeys(("resolved", "external", "standard", "unresolved"), 0)
+        missing = []
         for row in rows:
             for item in row.imports:
-                target = resolve(row.path, item["text"], paths)
-                if target:
+                targets, status = resolver.identify(row.path, item["text"])
+                counts[status] += 1
+                if status == "unresolved" and len(missing) < 100:
+                    missing.append({"path": row.path, "line": item["line"]})
+                for target in targets:
                     edges.add((row.path, target))
-                else:
-                    unresolved += 1
         return {
             "nodes": [{"id": str(row.id), "path": row.path} for row in rows],
             "edges": [{"source": source, "target": target} for source, target in sorted(edges)],
-            "unresolved": unresolved,
+            **counts,
+            "missing": missing,
         }
 
 

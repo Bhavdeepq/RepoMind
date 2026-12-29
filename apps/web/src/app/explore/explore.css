@@ -68,7 +68,7 @@
 .explorer summary {
   cursor: pointer;
 }
-.explorer details > div {
+.explorer details:not(.import-gaps) > div {
   position: absolute;
   top: 28px;
   background: var(--panel);
@@ -267,7 +267,7 @@
     padding: 9px 14px;
     font-size: 12px;
   }
-  .explorer .facts details > div {
+  .explorer .facts details:not(.import-gaps) > div {
     right: 0;
   }
   .explorer .mobile-tabs {

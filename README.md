@@ -2,6 +2,10 @@
 
 RepoMind is a read-only codebase explorer built with Next.js, FastAPI, PostgreSQL and Tree-sitter. Index a public GitHub repository at a specific commit, search symbols and keywords with BM25, and jump to the original source lines. The local assistant reranks source snippets, traces imports up to two hops and drafts tests, debugging notes and documentation. Private imports remain disabled.
 
+## Reading the graph
+
+The graph counts unique file pairs separately from import statements. One statement can reference several local modules. Python imports use package paths, nearby source roots and sibling modules. JavaScript and TypeScript support relative paths, directory entry points and explicit path mappings in indexed JSON configuration files. Standard library imports and recognized external dependencies have separate counts. Select the unresolved count to inspect up to 100 source locations. Missing files, undeclared dependencies, ambiguous names and unsupported configuration can leave gaps.
+
 ## Offline assistant and evaluation
 
 After the native setup below, open **Search or ask** in the [explorer](http://127.0.0.1:3000/explore). Try `Where is Axios.request defined?` on axios/axios. Select a source reference to jump to the matching line. Follow-up mode includes up to 120 characters from the last question for the current revision. Compare uses the most recent other indexed commit of the same repository.

@@ -3,7 +3,56 @@ import numpy as np
 from repomind.parsing.structure import analyze
 from repomind.retrieval import claims
 from repomind.retrieval.assistant import resolve
+from repomind.retrieval.imports import Imports
 from repomind.retrieval.symbols import project, trace
+
+
+def test_import_origins_and_namespace_members():
+    index = Imports(
+        {
+            "app/src/pkg/a.py",
+            "app/src/pkg/b.py",
+            "app/jobs/celery.py",
+            "tools/local.py",
+            "other/local.py",
+        },
+        {"app/pyproject.toml": '[project]\ndependencies=["celery[redis]>=5"]'},
+    )
+
+    def lookup(stmt):
+        return index.identify("app/jobs/celery.py", stmt)
+
+    assert lookup("from celery import Celery") == (set(), "external")
+    assert lookup("import os") == (set(), "standard")
+    assert lookup("from pkg import a, b as second") == (
+        {"app/src/pkg/a.py", "app/src/pkg/b.py"},
+        "resolved",
+    )
+    assert lookup("from nowhere import missing") == (set(), "unresolved")
+    assert index.identify("tools/main.py", "import local")[0] == {"tools/local.py"}
+    assert index.identify("app/src/pkg/b.py", "from . import a")[0] == {"app/src/pkg/a.py"}
+
+
+def test_aliases_are_scoped_and_ambiguous_imports_stay_unresolved():
+    files = {
+        "web/src/header/index.tsx",
+        "web/src/util.ts",
+        "web/src/util.tsx",
+        "other/src/header.ts",
+    }
+    index = Imports(
+        files,
+        {
+            "web/tsconfig.json": '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
+            "web/package.json": '{"dependencies":{"@scope/ui":"1"}}',
+        },
+    )
+    assert index.identify("web/a.ts", "import Header from '@/header'")[0] == {
+        "web/src/header/index.tsx"
+    }
+    assert index.identify("other/b.ts", "import Header from '@/header'")[1] == "unresolved"
+    assert index.identify("web/a.ts", "import '@/util'")[1] == "unresolved"
+    assert index.identify("web/a.ts", "import '@scope/ui/icon'")[1] == "external"
 
 
 def test_calls_resolve_named_imports_and_two_hops():
