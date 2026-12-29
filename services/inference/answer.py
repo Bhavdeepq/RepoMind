@@ -61,7 +61,7 @@ def answer(query, docs, mode, anchor):
         fused, key=lambda i: (anchor and i == 0, scores[fused.index(i)]), reverse=True
     )
     order = ranked[:3]
-    if mode in ("explain", "impact"):
+    if mode == "impact":
         return {
             "order": order,
             "inputTokens": int(batch.attention_mask.sum()),
@@ -69,7 +69,7 @@ def answer(query, docs, mode, anchor):
         }
     context = "\n".join(f"[{j + 1}] {docs[i]}" for j, i in enumerate(order))
     instruction = {
-        "explain": "Explain the behavior concisely.",
+        "explain": "Answer the user's question clearly and concisely in plain English based on the supplied source.",
         "debug": "Give a possible cause and one check. Label uncertainty.",
         "tests": "Draft one small unit test. Do not claim it ran.",
         "docs": "Draft a short usage note.",

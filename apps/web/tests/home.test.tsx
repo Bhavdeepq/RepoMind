@@ -40,8 +40,8 @@ test("unconfigured app offers setup and theme control", async () => {
   mount(false);
   expect(await screen.findByText("Setup required")).toBeTruthy();
   expect(screen.queryByText("Sign in")).toBeNull();
-  fireEvent.click(screen.getByLabelText("Use light theme"));
-  expect(screen.getByLabelText("Use dark theme")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Use dark theme"));
+  expect(screen.getByLabelText("Use light theme")).toBeTruthy();
 });
 
 test("login points to same-origin backend", async () => {

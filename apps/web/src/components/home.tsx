@@ -18,9 +18,19 @@ import {
 import { currentUser, read, signOut, type Health } from "@/lib/api";
 import { Access } from "./access";
 import { Architecture } from "./architecture";
+import {
+  BracketButton,
+  KeycapAnchor,
+  KeycapButton,
+  KeycapLink,
+  SwissCard,
+  SwissLogoMark,
+  SwissReveal,
+  ThemeIconSwap,
+} from "./ui/swiss-controls";
 
 export function Home({ dashboard = false }: { dashboard?: boolean }) {
-  const [light, toggle] = useState(false);
+  const [dark, toggle] = useState(false);
   const [panel, setPanel] = useState<"setup" | "design">("setup");
   const dialog = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
@@ -48,44 +58,52 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
   const configured = health.data?.githubConfigured && !health.isError;
   const signedIn = !user.isError && user.data;
   const githubLink = configured && !user.isError;
+
   return (
-    <div className={light ? "surface light" : "surface"}>
+    <div className={dark ? "surface dark" : "surface"}>
       <header>
         <nav className="wrap" aria-label="Main">
           <Link href="/" className="logo">
-            <Layers size={29} strokeWidth={2.5} />
+            <SwissLogoMark>
+              <Layers size={18} strokeWidth={2.4} />
+            </SwissLogoMark>
             RepoMind
+            <span className="logo-tag">v1 / Local</span>
           </Link>
           <a className="navlink" href="#guide">
             How it works
           </a>
           <button
             className="theme"
-            aria-label={light ? "Use dark theme" : "Use light theme"}
-            onClick={() => toggle(!light)}
+            aria-label={dark ? "Use light theme" : "Use dark theme"}
+            onClick={() => toggle(!dark)}
           >
-            {light ? <Moon size={18} /> : <Sun size={18} />}
+            <ThemeIconSwap
+              dark={dark}
+              sun={<Sun size={16} />}
+              moon={<Moon size={16} />}
+            />
           </button>
           {signedIn ? (
-            <button
-              className="outline"
+            <KeycapButton
+              variant="surface"
               disabled={logout.isPending}
               onClick={() => logout.mutate(signedIn.csrfToken)}
             >
               Sign out
-            </button>
+            </KeycapButton>
           ) : githubLink ? (
-            <a className="outline" href="/api/v1/auth/github/start">
+            <KeycapAnchor variant="surface" href="/api/v1/auth/github/start">
               Sign in <ArrowUpRight size={15} />
-            </a>
+            </KeycapAnchor>
           ) : health.data?.localPublicIndex ? (
-            <Link className="outline" href="/explore">
+            <KeycapLink variant="surface" href="/explore">
               My projects <ArrowUpRight size={15} />
-            </Link>
+            </KeycapLink>
           ) : (
-            <button className="outline" onClick={() => open("setup")}>
+            <KeycapButton variant="surface" onClick={() => open("setup")}>
               Get started
-            </button>
+            </KeycapButton>
           )}
         </nav>
       </header>
@@ -98,52 +116,82 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
         <Access user={signedIn} local={health.data?.localPublicIndex} />
       ) : (
         <main className="wrap">
-          <section className="hero">
-            <div className="intro">
-              <span className="eyebrow">
-                <span className="dash" />
-                Repository explorer
-              </span>
-              <h1>
-                See how your
-                <br />
-                code connects<span>.</span>
-              </h1>
-              <p>
-                {health.data?.localPublicIndex
-                  ? "Explore a GitHub project, see how its files fit together and ask questions in your own words."
-                  : "Start with read-only GitHub access. Review which repositories RepoMind can see before sharing any source code."}
-              </p>
-              {dashboard && !user.isPending && (
-                <p role="alert">Sign in to open your workspace.</p>
-              )}
-              <div className="actions">
-                {health.data?.localPublicIndex ? (
-                  <Link className="primary" href="/explore">
-                    Explore a repository <ArrowRight size={18} />
-                  </Link>
-                ) : signedIn ? (
-                  <a className="primary" href="/dashboard">
-                    Open workspace <ArrowRight size={18} />
-                  </a>
-                ) : githubLink ? (
-                  <a className="primary" href="/api/v1/auth/github/start">
-                    <GitFork size={20} />
-                    Continue with GitHub
-                  </a>
-                ) : (
-                  <button className="primary" onClick={() => open("setup")}>
-                    <GitFork size={20} />
-                    Set up GitHub
-                  </button>
+          {health.data?.localPublicIndex ? (
+            <Architecture />
+          ) : (
+            <section className="hero">
+              <SwissReveal className="intro">
+                <span className="eyebrow">
+                  <span className="dash" />
+                  00 · Repository explorer
+                </span>
+                <h1>
+                  See how your
+                  <br />
+                  code connects<span>.</span>
+                </h1>
+                <p>
+                  Start with read-only GitHub access. Review which repositories
+                  RepoMind can see before sharing any source code.
+                </p>
+                {dashboard && !user.isPending && (
+                  <p role="alert">Sign in to open your workspace.</p>
                 )}
-                <button className="textbutton" onClick={() => open("design")}>
-                  Quick guide <ChevronRight size={16} />
-                </button>
-              </div>
-            </div>
-            <Architecture enabled={!!health.data?.localPublicIndex} />
-          </section>
+                <div className="actions">
+                  {signedIn ? (
+                    <KeycapAnchor href="/dashboard" indexTag="01">
+                      Open workspace <ArrowRight size={17} />
+                    </KeycapAnchor>
+                  ) : githubLink ? (
+                    <KeycapAnchor
+                      href="/api/v1/auth/github/start"
+                      indexTag="01"
+                    >
+                      <GitFork size={18} />
+                      Continue with GitHub
+                    </KeycapAnchor>
+                  ) : (
+                    <KeycapButton onClick={() => open("setup")} indexTag="01">
+                      <GitFork size={18} />
+                      Set up GitHub
+                    </KeycapButton>
+                  )}
+                  <BracketButton onClick={() => open("design")}>
+                    Quick guide <ChevronRight size={15} />
+                  </BracketButton>
+                </div>
+              </SwissReveal>
+
+              <SwissReveal delay={0.08} className="hero-spec">
+                <div className="hero-spec-head">
+                  <span>FIG. 01 // ARCHITECTURE</span>
+                  <span className="hero-spec-badge">READ-ONLY</span>
+                </div>
+                <div className="hero-spec-grid">
+                  <div className="hero-spec-cell">
+                    <span>01 · Parser</span>
+                    <strong>Tree-sitter AST</strong>
+                  </div>
+                  <div className="hero-spec-cell">
+                    <span>02 · Retrieval</span>
+                    <strong>BM25 + MiniLM</strong>
+                  </div>
+                  <div className="hero-spec-cell">
+                    <span>03 · Graph</span>
+                    <strong>2-Hop Static</strong>
+                  </div>
+                  <div className="hero-spec-cell">
+                    <span>04 · Inference</span>
+                    <strong>Local Safetensors</strong>
+                  </div>
+                </div>
+                <div className="hero-spec-foot">
+                  <span>SOURCE-VERIFIED EXCERPTS</span>
+                  <span>ZERO API SPEND</span>
+                </div>
+              </SwissReveal>
+            </section>
+          )}
           <section
             id="guide"
             className="journey"
@@ -154,26 +202,25 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
               <h2>Start exploring.</h2>
               <p>Three small steps to seeing the whole picture.</p>
             </div>
-            <div className="journey-step">
-              <span>01</span>
+            <SwissCard delay={0.04} className="journey-step">
+              <span>01 // SELECT</span>
               <h3>Choose a project</h3>
               <p>
-                Choose any public GitHub project. We’ll organize its files for
-                you.
+                Paste a public GitHub link. We’ll organize its files for you.
               </p>
-            </div>
-            <div className="journey-step">
-              <span>02</span>
+            </SwissCard>
+            <SwissCard delay={0.1} className="journey-step">
+              <span>02 // TRACE</span>
               <h3>Explore the connections</h3>
               <p>Follow the visual map to see how different files relate.</p>
-            </div>
-            <div className="journey-step">
-              <span>03</span>
+            </SwissCard>
+            <SwissCard delay={0.16} className="journey-step">
+              <span>03 // VERIFY</span>
               <h3>Ask a question</h3>
               <p>
                 Ask a question in your own words and check the linked source.
               </p>
-            </div>
+            </SwissCard>
           </section>
           <section className="status" aria-label="Connection status">
             <div>
@@ -234,7 +281,7 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
           className="close"
           onClick={() => dialog.current?.close()}
         >
-          <X size={20} />
+          <X size={18} />
         </button>
         <span className="eyebrow">RepoMind</span>
         {panel === "setup" ? (
@@ -258,8 +305,7 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
                 Restart the API and refresh this page. Sign in to verify access.
               </li>
             </ol>
-            <button
-              className="primary"
+            <KeycapButton
               onClick={() => {
                 health.refetch();
                 user.refetch();
@@ -267,7 +313,7 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
               }}
             >
               Recheck connection <ArrowRight size={16} />
-            </button>
+            </KeycapButton>
           </>
         ) : (
           <>
@@ -281,7 +327,7 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
                 Choose Import and enter the project name, such as{" "}
                 <code>pallets/click</code>.
               </li>
-              <li>Open Repository graph to see which files work together.</li>
+              <li>Select a folder on the map to see its files.</li>
               <li>
                 Choose Search or ask, select Ask about code and type a question.
                 Open a source link to check the answer.

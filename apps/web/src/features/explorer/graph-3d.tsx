@@ -1,9 +1,54 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { useEffect, useRef, useState, useMemo } from "react";
+import { Vector3, Euler } from "three";
+import { Pause, Play, Plus, Minus, Scan, Move3d } from "lucide-react";
 import type { GraphData } from "./repository-graph";
-
+const tau = 2 * Math.PI;
+const palette = [
+  "#e04f26",
+  "#2563eb",
+  "#10b981",
+  "#f59e0b",
+  "#8b5cf6",
+  "#06b6d4",
+  "#f43f5e",
+];
+function clusters(data: GraphData) {
+  const byName = new Map<string, GraphData["nodes"]>();
+  for (const node of data.nodes) {
+    const parts = node.path.split("/");
+    parts.pop();
+    const name =
+      parts[0] &&
+      ["apps", "packages", "services"].includes(parts[0]) &&
+      parts[1]
+        ? parts.slice(0, 2).join("/")
+        : parts[0] || "Root";
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name)!.push(node);
+  }
+  const entries = [...byName].sort((a, b) => b[1].length - a[1].length);
+  if (entries.length > 8)
+    entries.push(["Other folders", entries.splice(7).flatMap((e) => e[1])]);
+  return entries.map(([name, nodes], i) => ({
+    name,
+    color: palette[i % palette.length],
+    nodes,
+    files: nodes.map((node, j) => {
+      const y = 1 - (2 * (j + 0.5)) / nodes.length,
+        a = j * 2.39996,
+        r = Math.sqrt(1 - y * y);
+      return {
+        ...node,
+        offset: new Vector3(Math.cos(a) * r, y, Math.sin(a) * r),
+        point: new Vector3(),
+        group: i,
+      };
+    }),
+    center: new Vector3(),
+    radius: 0,
+  }));
+}
 export function Graph3D({
   data,
   current,
@@ -13,405 +58,478 @@ export function Graph3D({
   current: string;
   onSelect: (id: string) => void;
 }) {
-  const host = useRef<HTMLDivElement>(null);
-  const [error, setError] = useState(false);
-  const [spinning, spin] = useState<boolean | null>(null);
-  const [allNames, showAll] = useState(true);
-  const [reduced, reduce] = useState(false);
-  const running = spinning ?? !reduced;
-  const options = useRef({ running, allNames });
-  const action = useRef<(command: string) => void>(() => {});
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [playing, play] = useState(true);
+  const [folder, focus] = useState("");
+  const [hint, setHint] = useState("");
+  const command = useRef((_: string) => {
+    void _;
+  });
+  const groups = useMemo(() => clusters(data), [data]);
+  const state = useRef({ playing, current, onSelect, folder });
   useEffect(() => {
-    options.current = { running, allNames };
-  }, [running, allNames]);
+    state.current = { playing, current, onSelect, folder };
+  }, [playing, current, onSelect, folder]);
   useEffect(() => {
-    const media = matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => reduce(media.matches);
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => play(!media.matches);
     sync();
     media.addEventListener("change", sync);
     return () => media.removeEventListener("change", sync);
   }, []);
-  const selected = useRef(current);
-  const select = useRef(onSelect);
   useEffect(() => {
-    selected.current = current;
-  }, [current]);
-  useEffect(() => {
-    select.current = onSelect;
-  }, [onSelect]);
-  useEffect(() => {
-    const container = host.current!;
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    } catch {
-      setError(true);
-      return;
-    }
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    container.appendChild(renderer.domElement);
-    const scene = new THREE.Scene();
-    const camera = new THREE.OrthographicCamera(
-      -100,
-      100,
-      100,
-      -100,
-      0.1,
-      10000,
-    );
-    camera.position.set(0, 580, 900);
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.minZoom = 0.25;
-    controls.maxZoom = 80;
-    controls.autoRotateSpeed = 0.55;
-    controls.addEventListener("start", () => spin(false));
-    scene.add(new THREE.HemisphereLight(0xe7efff, 0x111c3e, 2));
-    const light = new THREE.DirectionalLight(0xffffff, 2);
-    light.position.set(20, 60, 40);
-    scene.add(light);
-    const groups = new Map<string, typeof data.nodes>();
-    data.nodes.forEach((n) => {
-      const folder = n.path.includes("/")
-        ? n.path.slice(0, n.path.lastIndexOf("/"))
-        : ".";
-      if (!groups.has(folder)) groups.set(folder, []);
-      groups.get(folder)!.push(n);
+    const el = canvas.current!,
+      ctx = el.getContext("2d");
+    if (!ctx) return;
+
+    const files = groups.flatMap((g) => g.files);
+    const lookup = new Map(files.map((f) => [f.path, f]));
+    const links = data.edges.flatMap((e) => {
+      const a = lookup.get(e.source),
+        b = lookup.get(e.target);
+      return a && b ? [[a, b]] : [];
     });
-    const points = new Map<string, THREE.Vector3>();
-    const objects: THREE.Mesh[] = [];
-    const geometry = new THREE.SphereGeometry(1.1, 12, 10);
-    const colors = [0x5588ff, 0x78b6ff, 0x68ceff, 0xb3bcff, 0x95bcff, 0x5076ff];
-    const entries = [...groups.entries()];
-    entries.forEach(([folder, nodes], index) => {
-      const angle = index * 2.399963;
-      const radius = 12 + Math.sqrt(index) * 12;
-      const center = new THREE.Vector3(
-        Math.cos(angle) * radius,
-        ((index % 5) - 2) * 9,
-        Math.sin(angle) * radius,
-      );
-      nodes.forEach((node, i) => {
-        const a = i * 2.399963,
-          r = 2.5 + Math.sqrt(i) * 2.8;
-        const point = center
-          .clone()
-          .add(
-            new THREE.Vector3(
-              Math.cos(a) * r,
-              ((i % 5) - 2) * 1.8,
-              Math.sin(a) * r,
-            ),
-          );
-        points.set(node.path, point);
-        const material = new THREE.MeshStandardMaterial({
-          color: colors[index % colors.length],
-          roughness: 0.38,
-          metalness: 0.25,
-        });
-        const mesh = new THREE.Mesh(geometry, material);
-        mesh.position.copy(point);
-        mesh.userData = { id: node.id, path: node.path, folder };
-        scene.add(mesh);
-        objects.push(mesh);
-      });
+    let w = 0,
+      h = 0,
+      zoom = 1,
+      yaw = 0,
+      tilt = 0,
+      t = 0,
+      frame = 0,
+      last = 0;
+    let drag: { x: number; y: number; startX: number; startY: number } | null =
+      null;
+    let hover = "",
+      hoverGroup = "",
+      labels: { x: number; y: number; width: number; name: string }[] = [];
+    const resize = new ResizeObserver(() => {
+      w = el.clientWidth;
+      h = el.clientHeight;
+      const d = Math.min(devicePixelRatio, 2);
+      el.width = w * d;
+      el.height = h * d;
+      ctx.setTransform(d, 0, 0, d, 0, 0);
     });
-    const linePositions: number[] = [];
-    data.edges.forEach(({ source, target }) => {
-      const a = points.get(source),
-        b = points.get(target);
-      if (a && b) linePositions.push(a.x, a.y, a.z, b.x, b.y, b.z);
-    });
-    const linesGeometry = new THREE.BufferGeometry();
-    linesGeometry.setAttribute(
-      "position",
-      new THREE.Float32BufferAttribute(linePositions, 3),
-    );
-    const linesMaterial = new THREE.LineBasicMaterial({
-      color: 0x729aff,
-      transparent: true,
-      opacity: 0.3,
-    });
-    scene.add(new THREE.LineSegments(linesGeometry, linesMaterial));
-    const labels = document.createElement("canvas");
-    labels.className = "node-labels";
-    labels.setAttribute("aria-hidden", "true");
-    container.appendChild(labels);
-    const ctx = labels.getContext("2d")!;
-    const bounds = new THREE.Box3().setFromPoints([...points.values()]);
-    const center = bounds.getCenter(new THREE.Vector3());
-    const radius = Math.max(
-      12,
-      bounds.getBoundingSphere(new THREE.Sphere()).radius * 1.09,
-    );
-    const extent = Math.max(
-      12,
-      ...Array.from(points.values(), (p) =>
-        Math.hypot(p.x - center.x, p.z - center.z),
-      ),
-    );
-    const height = Math.max(
-      12,
-      ...Array.from(
-        points.values(),
-        (p) =>
-          (Math.abs(p.y - center.y) * 900 +
-            Math.hypot(p.x - center.x, p.z - center.z) * 580) /
-          Math.hypot(900, 580),
-      ),
-    );
+    resize.observe(el);
     const reset = () => {
-      camera.position.copy(center).add(new THREE.Vector3(0, 580, 900));
-      controls.target.copy(center);
-      camera.zoom = 1;
-      camera.updateProjectionMatrix();
-      controls.update();
+      zoom = 1;
+      yaw = 0;
+      tilt = 0;
+      focus("");
     };
-    reset();
-    action.current = (command) => {
-      if (command === "reset") return reset();
-      if (command === "focus") {
-        const p = points.get(selected.current);
-        if (!p) return;
-        camera.position.add(p.clone().sub(controls.target));
-        controls.target.copy(p);
-        camera.zoom = Math.max(2, radius / 20);
-      } else
-        camera.zoom = Math.min(
-          80,
-          Math.max(0.25, camera.zoom * (command === "in" ? 1.35 : 1 / 1.35)),
-        );
-      camera.updateProjectionMatrix();
-      controls.update();
+    const scale = (factor: number) => {
+      zoom = Math.max(0.55, Math.min(6, zoom * factor));
     };
-    type Hit = {
-      x: number;
-      y: number;
-      left: number;
-      top: number;
-      w: number;
-      id: string;
-      path: string;
+    command.current = (cmd) => {
+      if (cmd === "fit") reset();
+      else scale(cmd === "in" ? 1.22 : 1 / 1.22);
     };
-    let hits: Hit[] = [],
-      hovered = "",
-      startX = 0,
-      startY = 0;
-    function pick(e: PointerEvent) {
-      const rect = labels.getBoundingClientRect(),
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      scale(Math.exp(-e.deltaY * 0.001));
+    };
+    const pick = (e: PointerEvent) => {
+      const rect = el.getBoundingClientRect(),
         x = e.clientX - rect.left,
         y = e.clientY - rect.top;
-      return (
-        hits.find(
-          (h) =>
-            h.w && x >= h.left && x <= h.left + h.w && Math.abs(y - h.top) < 9,
-        ) ?? hits.find((h) => Math.hypot(h.x - x, h.y - y) < 8)
+      const label = labels.find(
+        (l) => Math.abs(l.x - x) < l.width / 2 && Math.abs(l.y - y) < 14,
       );
-    }
-    renderer.domElement.addEventListener("pointerdown", (e) => {
-      startX = e.clientX;
-      startY = e.clientY;
-    });
-    renderer.domElement.addEventListener("pointerup", (e) => {
-      if (Math.hypot(startX - e.clientX, startY - e.clientY) < 5) {
-        const hit = pick(e);
-        if (hit) select.current(hit.id);
-      }
-    });
-    renderer.domElement.addEventListener("pointermove", (e) => {
-      hovered = pick(e)?.path ?? "";
-      renderer.domElement.title = hovered;
-      renderer.domElement.style.cursor = hovered ? "pointer" : "grab";
-    });
-    renderer.domElement.addEventListener("pointerleave", () => {
-      hovered = "";
-    });
-    const resize = () => {
-      const w = container.clientWidth,
-        h = container.clientHeight;
-      if (!w || !h) return;
-      renderer.setSize(w, h, false);
-      const ratio = w / h;
-      camera.right = Math.max(extent, height * ratio) * 1.12;
-      camera.left = -camera.right;
-      camera.top = camera.right / ratio;
-      camera.bottom = -camera.top;
-      labels.width = w * renderer.getPixelRatio();
-      labels.height = h * renderer.getPixelRatio();
-      ctx.setTransform(
-        renderer.getPixelRatio(),
-        0,
-        0,
-        renderer.getPixelRatio(),
-        0,
-        0,
-      );
-      camera.updateProjectionMatrix();
-    };
-    const observer = new ResizeObserver(resize);
-    observer.observe(container);
-    resize();
-    let frame = 0,
-      last = -100;
-    const pos = new THREE.Vector3();
-    const neighbors = new Map<string, Set<string>>();
-    for (const { source, target } of data.edges) {
-      for (const [a, b] of [
-        [source, target],
-        [target, source],
-      ]) {
-        if (!neighbors.has(a)) neighbors.set(a, new Set());
-        neighbors.get(a)!.add(b);
-      }
-    }
-    const animate = (time: number) => {
-      frame = requestAnimationFrame(animate);
-      if (time - last < 32) return;
-      const dt = Math.min(0.06, (time - last) / 1000);
-      last = time;
-      controls.autoRotate = options.current.running && !hovered;
-      controls.update(dt);
-      const w = container.clientWidth,
-        h = container.clientHeight;
-      if (!w || !h) return;
-      const active = hovered || selected.current;
-      const scale = (2 * camera.top) / (camera.zoom * h);
-      for (const o of objects)
-        o.scale.setScalar(scale * (o.userData.path === active ? 6 : 3.2));
-      renderer.render(scene, camera);
-      ctx.clearRect(0, 0, w, h);
-      ctx.font = "12px Arial";
-      hits = [];
-      for (const o of objects) {
-        pos.copy(o.position).project(camera);
-        if (Math.abs(pos.x) > 1 || Math.abs(pos.y) > 1) continue;
-        const { id, path } = o.userData;
-        const hit = {
-          x: ((pos.x + 1) * w) / 2,
-          y: ((1 - pos.y) * h) / 2,
-          id,
-          path,
-          w: 0,
-          left: 0,
-          top: 0,
-        };
-        if (path === selected.current) hits.unshift(hit);
-        else hits.push(hit);
-      }
-      // Find the closest free space in a row without covering another label.
-      const rows = Array.from({ length: Math.floor(h / 21) }, () => [
-        { lo: 3, hi: w - 3 },
-      ]);
-      ctx.strokeStyle = "#82afff85";
-      for (const hit of hits) {
-        const width = ctx.measureText(hit.path.split("/").pop()!).width + 10;
-        let best = options.current.allNames
-          ? hits.length * 2300 > w * h
-            ? 65
-            : Math.hypot(w, h)
-          : 18;
-        let slot: { lo: number; hi: number } | undefined,
-          rowIndex = 0;
-        for (const [index, row] of rows.entries()) {
-          const dy = Math.abs(index * 21 + 11 - hit.y);
-          if (dy > best) continue;
-          for (const interval of row) {
-            if (interval.hi - interval.lo < width) continue;
-            for (const origin of [hit.x + 8, hit.x - width - 8]) {
-              const left = Math.max(
-                interval.lo,
-                Math.min(origin, interval.hi - width),
-              );
-              const distance = Math.abs(left - origin) + dy;
-              if (distance >= best) continue;
-              best = distance;
-              slot = interval;
-              rowIndex = index;
-              hit.left = left;
-            }
+      let distance = 12;
+      hover = "";
+      hoverGroup = label?.name ?? "";
+      if (!label) {
+        for (const f of files) {
+          if (
+            state.current.folder &&
+            groups[f.group].name !== state.current.folder
+          )
+            continue;
+          const d = Math.hypot(f.point.x - x, f.point.y - y);
+          if (d < distance) {
+            hover = f.path;
+            distance = d;
           }
         }
-        if (!slot) continue;
-        hit.top = rowIndex * 21 + 11;
-        hit.w = width;
-        rows[rowIndex].push({ lo: hit.left + width + 3, hi: slot.hi });
-        slot.hi = hit.left - 3;
-        ctx.beginPath();
-        ctx.moveTo(hit.x, hit.y);
-        ctx.lineTo(
-          Math.max(hit.left, Math.min(hit.x, hit.left + width)),
-          hit.top,
-        );
-        ctx.stroke();
+        if (!hover)
+          hoverGroup =
+            groups.find(
+              (g) =>
+                (!state.current.folder || state.current.folder === g.name) &&
+                Math.hypot(g.center.x - x, g.center.y - y) < g.radius + 8,
+            )?.name ?? "";
       }
-      for (const hit of hits) {
-        if (!hit.w) continue;
-        const { left: x, top: y, w: width } = hit;
-        const name = hit.path.split("/").pop()!;
-        const chosen = hit.path === active;
-        ctx.fillStyle = chosen ? "#a9c6ff" : "#091323de";
+      setHint(hover);
+      el.style.cursor = hover || hoverGroup ? "pointer" : "grab";
+    };
+    const leave = () => {
+      hover = "";
+      hoverGroup = "";
+      setHint("");
+    };
+    el.onpointerdown = (e) => {
+      el.setPointerCapture(e.pointerId);
+      drag = {
+        x: e.clientX,
+        y: e.clientY,
+        startX: e.clientX,
+        startY: e.clientY,
+      };
+    };
+    el.onpointermove = (e) => {
+      if (!drag) return pick(e);
+      leave();
+      yaw += (e.clientX - drag.x) * 0.008;
+      tilt = Math.max(
+        -0.62,
+        Math.min(0.62, tilt + (e.clientY - drag.y) * 0.006),
+      );
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+    };
+    el.onpointerup = (e) => {
+      if (
+        drag &&
+        Math.hypot(drag.startX - e.clientX, drag.startY - e.clientY) < 5
+      ) {
+        pick(e);
+        const file = lookup.get(hover);
+        if (file) state.current.onSelect(file.id);
+        else {
+          focus(hoverGroup === state.current.folder ? "" : hoverGroup);
+          zoom = 1;
+          leave();
+        }
+      }
+      drag = null;
+    };
+    el.onpointercancel = () => {
+      drag = null;
+      leave();
+    };
+    el.onpointerleave = leave;
+    el.addEventListener("wheel", wheel, { passive: false });
+    function disk(x: number, y: number, r: number, color: string) {
+      ctx!.fillStyle = color;
+      ctx!.beginPath();
+      ctx!.arc(x, y, r, 0, tau);
+      ctx!.fill();
+    }
+    function glow(
+      x: number,
+      y: number,
+      r: number,
+      color: string,
+      isDark: boolean,
+    ) {
+      const gradient = ctx!.createRadialGradient(x, y, 0, x, y, r);
+      gradient.addColorStop(0, color + (isDark ? "b0" : "30"));
+      gradient.addColorStop(0.34, color + (isDark ? "35" : "10"));
+      gradient.addColorStop(1, color + "00");
+      ctx!.fillStyle = gradient;
+      ctx!.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    let previousPath = state.current.current;
+    const draw = (now: number) => {
+      frame = requestAnimationFrame(draw);
+      if (now - last < 30 || !w || !h) return;
+      const isDark = !!el.closest(".surface.dark");
+      const { playing, current, folder } = state.current;
+      if (previousPath !== current) {
+        previousPath = current;
+        const next = lookup.get(current);
+        if (next && folder && groups[next.group].name !== folder)
+          focus(groups[next.group].name);
+        if (next && !folder && zoom > 1.1) zoom = 1;
+      }
+      if (playing && !drag && !hover && !hoverGroup)
+        t += Math.min(0.05, (now - last) / 1000);
+      last = now;
+      ctx.clearRect(0, 0, w, h);
+      const cx = w / 2,
+        cy = h * 0.48,
+        small = w < 550,
+        unit = Math.min(w / 800, h / 610) * zoom;
+      const active = hover || current;
+      const match = lookup.get(active);
+      const selected =
+        match && (!folder || groups[match.group].name === folder)
+          ? match
+          : undefined;
+      const angle = yaw + 0.16 * Math.sin(t * 0.23);
+      const orbitX = w * 0.355 * zoom,
+        orbitY = h * 0.345 * zoom;
+      const visible = groups.filter((g) => !folder || g.name === folder);
+      const rotation = new Euler(0.36 + tilt, yaw + t * 0.13, 0.22);
+      groups.forEach((g, i) => {
+        const a =
+          angle + ((i - 1) * tau) / Math.max(1, groups.length - 1) - 0.36;
+        const z = i ? Math.sin(a) : 0;
+        g.center.set(
+          cx + (i && !folder ? Math.cos(a) * orbitX : 0),
+          cy + (i && !folder ? z * orbitY * (1 + tilt * 0.42) : 0),
+          z,
+        );
+        g.radius =
+          folder || groups.length === 1
+            ? Math.min(w, h) * 0.32 * zoom
+            : (i ? 24 + Math.min(36, Math.sqrt(g.files.length) * 6) : 92) *
+              unit *
+              (1 + z * 0.12);
+        for (const f of g.files) {
+          f.point.copy(f.offset).applyEuler(rotation);
+          const scale = g.radius / (1 - f.point.z * 0.13);
+          f.point.x = f.point.x * scale + g.center.x;
+          f.point.y = f.point.y * scale + g.center.y;
+        }
+      });
+      if (!folder && groups.length > 1) {
+        ctx.strokeStyle = isDark ? "#729eff38" : "rgba(17, 19, 21, 0.2)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 6]);
         ctx.beginPath();
-        ctx.roundRect(x, y - 9, width, 18, 4);
+        ctx.ellipse(cx, cy, orbitX, orbitY * (1 + tilt * 0.42), 0, 0, tau);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      for (const g of visible) {
+        const { x, y } = g.center,
+          r = g.radius;
+        glow(x, y, r * 1.9, g.color, isDark);
+        for (let k = 0; k < 3; k++) {
+          ctx.strokeStyle =
+            g.color + (isDark ? (k === 0 ? "70" : "40") : k === 0 ? "aa" : "55");
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.ellipse(
+            x,
+            y,
+            r * 1.08,
+            r * (k === 0 ? 1 : 0.42),
+            k * 1.97 + t * 0.08,
+            0,
+            tau,
+          );
+          ctx.stroke();
+        }
+      }
+      const connected = new Set<string>();
+      for (const [a, b] of links) {
+        if (
+          folder &&
+          (groups[a.group].name !== folder || groups[b.group].name !== folder)
+        )
+          continue;
+        const hot = a === selected || b === selected;
+        if (hot) {
+          connected.add(a.path);
+          connected.add(b.path);
+        }
+        const p = a.point,
+          q = b.point;
+        ctx.strokeStyle = hot
+          ? isDark
+            ? "#b2efff"
+            : "#e04f26"
+          : selected
+            ? isDark
+              ? "#83adff15"
+              : "rgba(17, 19, 21, 0.12)"
+            : a.group === b.group
+              ? isDark
+                ? "#a5cbff45"
+                : "rgba(17, 19, 21, 0.28)"
+              : isDark
+                ? "#78baff52"
+                : "rgba(17, 19, 21, 0.35)";
+        ctx.lineWidth = hot ? 1.65 : 0.85;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        const mx = (p.x + q.x) / 2 + (q.y - p.y) * 0.14,
+          my = (p.y + q.y) / 2 - (q.x - p.x) * 0.14;
+        ctx.quadraticCurveTo(mx, my, q.x, q.y);
+        ctx.stroke();
+        if (hot || (!selected && a.group !== b.group)) {
+          const u = (t * 0.25 + a.offset.y + 2) % 1,
+            v = 1 - u;
+          disk(
+            v * v * p.x + 2 * v * u * mx + u * u * q.x,
+            v * v * p.y + 2 * v * u * my + u * u * q.y,
+            hot ? 2.6 : 1.4,
+            isDark ? "#dcf6ff" : "#e04f26",
+          );
+        }
+      }
+      labels = [];
+      for (const g of visible) {
+        const { x, y } = g.center;
+        for (const f of g.files) {
+          const p = f.point,
+            hot = f === selected;
+          const radius = hot ? 6 : (small ? 2.35 : 3.3) + p.z * 1.1;
+          if (hot || g.name === hoverGroup || connected.has(f.path))
+            glow(p.x, p.y, 16, g.color, isDark);
+          disk(p.x, p.y, radius + 1, g.color + "80");
+          disk(
+            p.x,
+            p.y,
+            radius,
+            hot
+              ? isDark
+                ? "white"
+                : "#111315"
+              : p.z > 0
+                ? isDark
+                  ? "#e5f6ff"
+                  : "#111315"
+                : g.color,
+          );
+        }
+        const title = g.name + "  ·  " + g.files.length;
+        ctx.font = "600 " + (small ? 11 : 12) + "px monospace";
+        ctx.textAlign = "center";
+        const width = ctx.measureText(title).width + 20;
+        const lx = Math.max(width / 2 + 2, Math.min(w - width / 2 - 2, x)),
+          ly = Math.min(h - 17, y + g.radius + 22);
+        if (ly < 12 || x < 0 || x > w || y > h) continue;
+        labels.push({ name: g.name, x: lx, y: ly, width });
+        ctx.fillStyle = isDark ? "#14171cee" : "#ffffff";
+        ctx.strokeStyle =
+          g.name === hoverGroup
+            ? isDark
+              ? "#f0643d"
+              : "#111315"
+            : isDark
+              ? g.color + "88"
+              : g.color;
+        ctx.beginPath();
+        ctx.roundRect(lx - width / 2, ly - 13, width, 26, 3);
         ctx.fill();
-        ctx.fillStyle = chosen
-          ? "#071634"
-          : neighbors.get(active)?.has(hit.path)
-            ? "#88dfff"
-            : "#dce8ff";
-        ctx.fillText(name, x + 5, y + 4);
+        ctx.stroke();
+        ctx.fillStyle = isDark ? "#f2efe9" : "#111315";
+        ctx.fillText(title, lx, ly + 4);
+      }
+      if (folder && visible.length) {
+        const used = labels.slice();
+        ctx.font = "12px monospace";
+        for (const f of visible[0].files) {
+          if (f === selected) continue;
+          const name = f.path.split("/").pop()!,
+            width = ctx.measureText(name).width + 14;
+          const x = f.point.x + (f.point.x < cx ? -1 : 1) * (width / 2 + 8),
+            y = f.point.y;
+          if (
+            x < width / 2 ||
+            x > w - width / 2 ||
+            y < 15 ||
+            y > h - 15 ||
+            used.some(
+              (l) =>
+                Math.abs(l.y - y) < 26 &&
+                Math.abs(l.x - x) < (width + l.width) / 2 + 4,
+            )
+          )
+            continue;
+          used.push({ x, y, width, name });
+          ctx.fillStyle = isDark ? "#14171ccc" : "#f5f3ee";
+          ctx.beginPath();
+          ctx.roundRect(x - width / 2, y - 10, width, 20, 3);
+          ctx.fill();
+          ctx.fillStyle = isDark ? "#f2efe9" : "#111315";
+          ctx.fillText(name, x, y + 4);
+        }
+      }
+      if (selected) {
+        const name = selected.path.split("/").pop()!;
+        ctx.font = "600 12px monospace";
+        const width = ctx.measureText(name).width + 20;
+        const x = Math.max(
+            width / 2,
+            Math.min(w - width / 2, selected.point.x),
+          ),
+          y = Math.max(15, selected.point.y - 26);
+        ctx.fillStyle = isDark ? "#f0643d" : "#111315";
+        ctx.beginPath();
+        ctx.roundRect(x - width / 2, y - 13, width, 26, 3);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(name, x, y + 4);
       }
     };
-    animate(0);
+    frame = requestAnimationFrame(draw);
     return () => {
       cancelAnimationFrame(frame);
-      observer.disconnect();
-      controls.dispose();
-      geometry.dispose();
-      linesGeometry.dispose();
-      linesMaterial.dispose();
-      objects.forEach((o) => (o.material as THREE.Material).dispose());
-      renderer.dispose();
-      labels.remove();
-      renderer.domElement.remove();
+      resize.disconnect();
+      el.removeEventListener("wheel", wheel);
+      el.onpointermove =
+        el.onpointerup =
+        el.onpointerdown =
+        el.onpointerleave =
+        el.onpointercancel =
+          null;
     };
-  }, [data]);
+  }, [data, groups]);
+  const options = folder
+    ? groups.find((g) => g.name === folder)?.nodes
+    : undefined;
   return (
-    <>
-      <div className="graph-tools">
-        <button onClick={() => spin(!running)}>
-          {running ? "Pause motion" : "Start motion"}
-        </button>
-        <button onClick={() => showAll(!allNames)} aria-pressed={allNames}>
-          {allNames ? "Fewer names" : "More names"}
-        </button>
-        <button onClick={() => action.current("in")} aria-label="Zoom in">
-          +
-        </button>
-        <button onClick={() => action.current("out")} aria-label="Zoom out">
-          −
-        </button>
-        <button
-          onClick={() => {
-            spin(false);
-            action.current("focus");
-          }}
-        >
-          Focus file
-        </button>
-        <button onClick={() => action.current("reset")}>Fit all</button>
+    <div className="universe">
+      <div className="orbit-top">
+        <Move3d size={16} />
+        {folder ? (
+          <button onClick={() => command.current("fit")}>← All folders</button>
+        ) : (
+          "Drag to rotate · select a folder"
+        )}
+        {options && (
+          <select
+            aria-label="Folder files"
+            value={options.find((n) => n.path === current)?.id ?? ""}
+            onChange={(e) => onSelect(e.target.value)}
+          >
+            <option value="" disabled>
+              {folder}
+            </option>
+            {options.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.path}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
-      <div ref={host} className="graph-3d" aria-label="3D repository graph" />
-      {error && (
-        <p role="alert">
-          3D is unavailable on this device. Switch to the 2D map.
-        </p>
-      )}
-      <p className="graph-3d-help">
-        Drag to rotate · scroll to zoom · select a name to explore a file. Zoom
-        in for crowded names.
-      </p>
-    </>
+      <canvas ref={canvas} aria-label="3D repository graph" />
+      <div className="orbit-bottom">
+        <span>{hint || current || "Each dot is a file"}</span>
+        <div>
+          {[
+            {
+              name: playing ? "Pause motion" : "Start motion",
+              Icon: playing ? Pause : Play,
+              action: () => play(!playing),
+            },
+            {
+              name: "Zoom out",
+              Icon: Minus,
+              action: () => command.current("out"),
+            },
+            {
+              name: "Zoom in",
+              Icon: Plus,
+              action: () => command.current("in"),
+            },
+            {
+              name: "Fit all",
+              Icon: Scan,
+              action: () => command.current("fit"),
+            },
+          ].map(({ name, Icon, action }) => (
+            <button key={name} title={name} aria-label={name} onClick={action}>
+              <Icon size={16} />
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }

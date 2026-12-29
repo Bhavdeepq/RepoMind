@@ -59,45 +59,7 @@ type Source = {
     status: string;
   };
 };
-type Action =
-  | { repository: string; commit?: string | null }
-  | { cancel: string }
-  | { remove: string };
-const busy = (job: Job) =>
-  ["queued", "fetching", "parsing"].includes(job.state);
-
-async function change(input: Action, root: string, csrf?: string) {
-  const cancel = "cancel" in input;
-  const remove = "remove" in input;
-  const response = await fetch(
-    "/api/v1" +
-      root +
-      (cancel
-        ? "/" + input.cancel + "/cancel"
-        : remove
-          ? "/" + input.remove
-          : ""),
-    {
-      method: remove ? "DELETE" : "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Idempotency-Key": crypto.randomUUID(),
-        "X-RepoMind-Local": "1",
-        ...(csrf ? { "X-CSRF-Token": csrf } : {}),
-      },
-      body: cancel || remove ? undefined : JSON.stringify(input),
-    },
-  );
-  const result = await response.json();
-  if (!response.ok)
-    throw new Error(
-      response.status === 422
-        ? "Use owner/repository and an optional full 40-character commit SHA."
-        : result.detail || "Request failed.",
-    );
-  return result.id as string;
-}
-
+import { busy, change, type Action } from "@/lib/imports";
 export function Explorer({
   personal,
 }: { personal?: { login: string; csrfToken: string } } = {}) {
@@ -107,7 +69,9 @@ export function Explorer({
   const [pending, track] = useState("");
   const [mapId, setMapId] = useState("");
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("map");
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("map");
+    if (params.has("project")) choose(params.get("project")!);
     if (id) {
       choose(id);
       setMapId(id);
@@ -141,6 +105,10 @@ export function Explorer({
   });
   const all = jobs.data ?? [];
   const recent = all.find((j) => j.id === pending);
+  useEffect(() => {
+    if (!personal && recent?.state === "ready")
+      window.location.assign("/?project=" + encodeURIComponent(recent.id));
+  }, [personal, recent?.state, recent?.id]);
   const shown =
     recent?.state === "ready"
       ? recent
@@ -527,6 +495,14 @@ function Workspace({
   const [path, setPath] = useState("");
   const [query, search] = useState("");
   const [tab, show] = useState("Files");
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const file = params.get("file");
+    if (params.get("project") === run.id && file) {
+      setPath(file);
+      show("Source");
+    }
+  }, [run.id]);
   const base = root + "/" + run.id + "/files";
   const files = useQuery({
     queryKey: ["files", run.id],

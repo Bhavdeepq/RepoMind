@@ -231,15 +231,8 @@ def complete(data, payload):
         if not order or any(type(i) is not int or not 0 <= i < len(data["results"]) for i in order):
             raise ValueError
         chosen = [data["results"][i] for i in order]
-        seed = chosen[0]
-        if payload["mode"] == "explain":
-            label = seed["symbol"] or seed["path"]
-            reply["draft"] = (
-                f"{label} · {seed['path']} L{seed['start']} [1]\n" + seed["snippet"].rstrip()
-            )
-            data["route"] = "Source excerpt · BM25 + Qwen + BGE"
-        elif reply.get("truncated"):
-            reply["draft"] += "\n[Draft cut off at the local token limit.]"
+        if reply.get("truncated"):
+            reply["draft"] = reply.get("draft", "") + "\n[Draft cut off at the local token limit.]"
         if provider == "backup":
             data["route"] = "backup completion"
         return {**data, **reply, "results": chosen, "provider": provider}
