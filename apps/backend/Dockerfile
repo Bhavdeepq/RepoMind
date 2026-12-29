@@ -5,7 +5,7 @@ ENV UV_LINK_MODE=copy PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PATH="/app/.
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 COPY . .
-RUN useradd --create-home app
+RUN chmod +x start.sh && useradd --create-home app
 
 FROM base AS test
 RUN uv sync --frozen
@@ -14,4 +14,5 @@ CMD ["python","-m","pytest","-q","-p","no:cacheprovider"]
 
 FROM base AS runtime
 USER app
-CMD ["uvicorn","repomind.main:create_app","--factory","--host","0.0.0.0","--no-access-log"]
+EXPOSE 7860
+CMD ["./start.sh"]

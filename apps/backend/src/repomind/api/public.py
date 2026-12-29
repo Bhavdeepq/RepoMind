@@ -1,6 +1,7 @@
 """Shared desktop and authenticated personal scopes both ingest public sources only."""
 
 import json
+import os
 from time import monotonic
 from typing import Annotated
 from uuid import UUID
@@ -23,18 +24,28 @@ from repomind.storage.db import workspace
 
 def desktop(request: Request):
     request.state.owner = None
+    cfg = request.app.state.config
+    if not cfg.local_public_index:
+        raise HTTPException(404, "Local public index disabled.")
+    hosted = os.getenv("PUBLIC_HOSTED", "").lower() in ("1", "true", "yes")
     hosts = {"localhost", "127.0.0.1"}
-    if (
-        not request.app.state.config.local_public_index
-        or not request.client
+    if not hosted and (
+        not request.client
         or request.client.host not in {"127.0.0.1", "::1"}
         or request.url.hostname not in hosts
     ):
         raise HTTPException(404, "Local public index disabled.")
-    if request.headers.get("sec-fetch-site") not in (None, "same-origin", "none"):
+    if not hosted and request.headers.get("sec-fetch-site") not in (
+        None,
+        "same-origin",
+        "none",
+    ):
         raise HTTPException(403, "Cross-site request denied.")
+    allowed_origins = {f"http://{host}:3000" for host in hosts}
+    if hosted and cfg.app_origin:
+        allowed_origins.add(cfg.app_origin.rstrip("/"))
     if request.method != "GET" and (
-        request.headers.get("origin") not in {f"http://{host}:3000" for host in hosts}
+        request.headers.get("origin", "").rstrip("/") not in allowed_origins
         or request.headers.get("x-repomind-local") != "1"
     ):
         raise HTTPException(403, "Local application origin required.")
