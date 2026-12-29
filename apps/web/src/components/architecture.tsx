@@ -76,23 +76,6 @@ export function Architecture() {
   });
   const data = graph.data;
   const current = data?.nodes.find((n) => n.id === file);
-  const stack = (() => {
-    if (!data?.nodes.length) return [];
-    const counts = new Map<string, number>();
-    for (const n of data.nodes) {
-      const base = n.path.split("/").pop() ?? "";
-      const ext = base.includes(".") ? "." + base.split(".").pop()!.toLowerCase() : "other";
-      counts.set(ext, (counts.get(ext) ?? 0) + 1);
-    }
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([ext, count]) => ({
-        ext,
-        count,
-        pct: Math.round((count / data.nodes.length) * 100),
-      }));
-  })();
   const preview = useQuery({
     queryKey: ["preview-file", job?.id, current?.id],
     queryFn: () =>
@@ -153,51 +136,11 @@ export function Architecture() {
           <span>.</span>
         </h1>
         {job && data ? (
-          <>
-            <p className="atlas-count">
-              <AnimatedNumber value={data.nodes.length} /> files{" "}
-              <span> / </span> <AnimatedNumber value={data.edges.length} />{" "}
-              connections
-            </p>
-            {stack.length > 0 && (
-              <div className="atlas-stack" aria-label="Language breakdown">
-                <div className="atlas-stack-bar">
-                  {stack.map((s, i) => (
-                    <span
-                      key={s.ext}
-                      style={{
-                        width: `${Math.max(4, s.pct)}%`,
-                        opacity: 1 - i * 0.16,
-                      }}
-                      title={`${s.ext}: ${s.count} files (${s.pct}%)`}
-                    />
-                  ))}
-                </div>
-                <div className="atlas-stack-legend">
-                  {stack.map((s) => (
-                    <span key={s.ext}>
-                      <code>{s.ext}</code> {s.pct}%
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div className="atlas-health">
-              <span>{data.resolved} local</span>
-              <span>·</span>
-              <span>{data.standard} stdlib</span>
-              <span>·</span>
-              <span>{data.external} external</span>
-              {data.unresolved > 0 && (
-                <>
-                  <span>·</span>
-                  <a href={exploreUrl} className="atlas-unresolved">
-                    {data.unresolved} unresolved
-                  </a>
-                </>
-              )}
-            </div>
-          </>
+          <p className="atlas-count">
+            <AnimatedNumber value={data.nodes.length} /> files{" "}
+            <span> / </span> <AnimatedNumber value={data.edges.length} />{" "}
+            connections
+          </p>
         ) : (
           <p>
             {jobs.isPending
