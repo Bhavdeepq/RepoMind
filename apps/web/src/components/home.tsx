@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { currentUser, read, signOut, type Health } from "@/lib/api";
+import { useTheme } from "@/lib/theme";
 import { Access } from "./access";
 import { Architecture } from "./architecture";
 import {
@@ -30,7 +31,7 @@ import {
 } from "./ui/swiss-controls";
 
 export function Home({ dashboard = false }: { dashboard?: boolean }) {
-  const [dark, toggle] = useState(false);
+  const { dark, toggle } = useTheme();
   const [panel, setPanel] = useState<"setup" | "design">("setup");
   const dialog = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
@@ -60,7 +61,13 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
   const githubLink = configured && !user.isError;
 
   return (
-    <div className={dark ? "surface dark" : "surface"}>
+    <div
+      className={dark ? "surface dark" : "surface"}
+      onPointerMove={(e) => {
+        e.currentTarget.style.setProperty("--mx", `${e.clientX}px`);
+        e.currentTarget.style.setProperty("--my", `${e.clientY}px`);
+      }}
+    >
       <header>
         <nav className="wrap" aria-label="Main">
           <Link href="/" className="logo">
@@ -73,10 +80,15 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
           <a className="navlink" href="#guide">
             How it works
           </a>
+          {health.data?.localPublicIndex && (
+            <Link className="navlink" href="/ask">
+              Ask AI
+            </Link>
+          )}
           <button
             className="theme"
             aria-label={dark ? "Use light theme" : "Use dark theme"}
-            onClick={() => toggle(!dark)}
+            onClick={toggle}
           >
             <ThemeIconSwap
               dark={dark}

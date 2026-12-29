@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowLeft,
   ArrowUpRight,
   ChevronDown,
+  Download,
   FileCode2,
   GitBranch,
   Layers,
@@ -19,7 +20,9 @@ import {
   Sun,
 } from "lucide-react";
 import { read } from "@/lib/api";
+import { useTheme } from "@/lib/theme";
 import {
+  CopyButton,
   KeycapButton,
   SwissLogoMark,
   SwissReveal,
@@ -79,13 +82,182 @@ const STARTERS = [
   "What are the core modules and how do they connect?",
 ];
 
+const STAGES = [
+  "Searching codebase…",
+  "Tracing imports & symbols…",
+  "Writing answer…",
+];
+
+const PLACEHOLDERS = [
+  "Ask how this project works overall…",
+  "Where is the main entry point defined?",
+  "Trace how requests flow through the backend…",
+  "Draft a unit test for the core module…",
+];
+
+function renderInline(line: string) {
+  const parts = line.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return <code key={i}>{part.slice(1, -1)}</code>;
+    }
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return <strong key={i}>{part.slice(2, -2)}</strong>;
+    }
+    return part;
+  });
+}
+
+function FormattedAnswer({ text }: { text: string }) {
+  const reduced = useReducedMotion();
+  const [len, setLen] = useState(reduced ? text.length : 0);
+  useEffect(() => {
+    if (reduced) {
+      setLen(text.length);
+      return;
+    }
+    let frame = 0;
+    const t0 = performance.now();
+    const duration = Math.min(480, Math.max(160, text.length * 1.4));
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - t0) / duration);
+      setLen(Math.ceil(text.length * p));
+      if (p < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [text, reduced]);
+  const visible = text.slice(0, len);
+  const segments = visible.split(/(```[\s\S]*?```)/g);
+  return (
+    <div className="chat-answer-rich">
+      {segments.map((seg, idx) => {
+        if (seg.startsWith("```") && seg.endsWith("```")) {
+          const inner = seg.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\n/, "").trim();
+          return (
+            <div key={idx} className="chat-codeblock">
+              <div className="chat-codeblock-bar">
+                <span>snippet</span>
+                <CopyButton text={inner} />
+              </div>
+              <pre>{inner}</pre>
+            </div>
+          );
+        }
+        const lines = seg.split("\n");
+        return (
+          <div key={idx} className="chat-prose">
+            {lines.map((line, li) => {
+              const trimmed = line.trim();
+              if (!trimmed) return <div key={li} className="chat-spacer" />;
+              if (/^[-*]\s+/.test(trimmed)) {
+                return (
+                  <div key={li} className="chat-bullet">
+                    <span className="chat-bullet-dot">•</span>
+                    <span>{renderInline(trimmed.replace(/^[-*]\s+/, ""))}</span>
+                  </div>
+                );
+              }
+              return <p key={li}>{renderInline(line)}</p>;
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function SourcesDrawer({
+  results,
+  projectId,
+}: {
+  results: Citation[];
+  projectId?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="chat-sources">
+      <button
+        type="button"
+        className="chat-sources-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <motion.span
+          className="inline-flex"
+          animate={{ rotate: open ? 180 : 0 }}
+          transition={{ duration: 0.18 }}
+        >
+          <ChevronDown size={14} />
+        </motion.span>
+        Sources ({results.length})
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            style={{ overflow: "hidden" }}
+          >
+            <div className="ask-evidence-grid">
+              {results.map((cite, idx) => (
+                <article
+                  key={`${cite.file}-${cite.start}-${idx}`}
+                  className="ask-cite"
+                >
+                  <div className="ask-cite-head">
+                    <span className="ask-cite-path">
+                      <FileCode2 size={13} />
+                      {cite.path}
+                    </span>
+                    <div className="ask-cite-links">
+                      <span className="ask-cite-lines">
+                        L{cite.start}
+                        {cite.end !== cite.start ? `–${cite.end}` : ""}
+                      </span>
+                      <CopyButton text={cite.snippet} />
+                      {projectId && (
+                        <Link
+                          href={`/explore?project=${encodeURIComponent(
+                            projectId,
+                          )}&file=${encodeURIComponent(cite.file)}`}
+                          className="ask-cite-open"
+                        >
+                          Open <ArrowUpRight size={12} />
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                  <pre>{cite.snippet}</pre>
+                </article>
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 export function AskPage() {
-  const [dark, setDark] = useState(false);
+  const { dark, toggle } = useTheme();
   const [projectId, setProjectId] = useState("");
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<string>("auto");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [stageIdx, setStageIdx] = useState(0);
+  const [phIdx, setPhIdx] = useState(0);
+  const [showHistory, setShowHistory] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setPhIdx((i) => (i + 1) % PLACEHOLDERS.length);
+    }, 3500);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("project") ?? "";
@@ -104,6 +276,39 @@ export function AskPage() {
   const readyJobs = (jobs.data ?? []).filter((j) => j.state === "ready");
   const current =
     readyJobs.find((j) => j.id === projectId) ?? readyJobs[0] ?? null;
+  const otherCommits = current
+    ? readyJobs.filter(
+        (j) => j.repository === current.repository && j.sha !== current.sha,
+      )
+    : [];
+
+  const savedHistory = useQuery({
+    queryKey: ["ask-history", current?.id],
+    queryFn: () =>
+      read<
+        {
+          id: string;
+          question: string;
+          task: string;
+          response: Answer;
+          created_at: string;
+        }[]
+      >(`/public/indexes/${current!.id}/history`),
+    enabled: !!current,
+  });
+
+  const clearHistory = useMutation({
+    mutationFn: async () => {
+      if (!current) return;
+      await fetch(`/api/v1/public/indexes/${current.id}/history`, {
+        method: "DELETE",
+        headers: { "X-RepoMind-Local": "1" },
+      });
+    },
+    onSuccess: () => {
+      savedHistory.refetch();
+    },
+  });
 
   const lastUserQuestion =
     [...messages].reverse().find((m) => m.role === "user")?.text ?? "";
@@ -129,8 +334,9 @@ export function AskPage() {
             query,
             mode,
             previous: previous.slice(0, 120),
-            save: false,
+            save: true,
             allow_external: true,
+            base: mode === "compare" ? otherCommits[0]?.id : undefined,
           }),
         },
       );
@@ -143,6 +349,7 @@ export function AskPage() {
       return JSON.parse(packet) as Answer;
     },
     onSuccess: (answer) => {
+      savedHistory.refetch();
       setMessages((prev) => [
         ...prev,
         {
@@ -165,6 +372,17 @@ export function AskPage() {
       ]);
     },
   });
+
+  useEffect(() => {
+    if (!ask.isPending) {
+      setStageIdx(0);
+      return;
+    }
+    const timer = setInterval(() => {
+      setStageIdx((i) => Math.min(STAGES.length - 1, i + 1));
+    }, 650);
+    return () => clearInterval(timer);
+  }, [ask.isPending]);
 
   const send = (q: string) => {
     const trimmed = q.trim();
@@ -209,22 +427,72 @@ export function AskPage() {
             Browse files
           </Link>
 
-          {messages.length > 0 && (
+          {(savedHistory.data?.length ?? 0) > 0 && (
             <button
               type="button"
               className="navlink"
-              onClick={() => setMessages([])}
-              title="Start a new chat"
+              onClick={() => setShowHistory((v) => !v)}
             >
-              <RotateCcw size={13} className="inline mr-1" />
-              New chat
+              History ({savedHistory.data!.length})
             </button>
+          )}
+
+          {messages.length > 0 && (
+            <>
+              <button
+                type="button"
+                className="navlink"
+                onClick={() => {
+                  const md = [
+                    `# RepoMind Chat — ${current?.repository ?? "Repository"}`,
+                    "",
+                    ...messages.map((m) =>
+                      m.role === "user"
+                        ? `## Question (${m.mode})\n\n${m.text}\n`
+                        : `### Answer\n\n${m.text}\n` +
+                          (m.answer?.results.length
+                            ? `\n**Sources:**\n` +
+                              m.answer.results
+                                .map(
+                                  (c) =>
+                                    `- \`${c.path}\` (L${c.start}–${c.end})\n\`\`\`\n${c.snippet}\n\`\`\``,
+                                )
+                                .join("\n") +
+                              "\n"
+                            : ""),
+                    ),
+                  ].join("\n");
+                  const blob = new Blob([md], {
+                    type: "text/markdown;charset=utf-8",
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = "repomind-chat.md";
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                title="Export chat as Markdown"
+              >
+                <Download size={13} className="inline mr-1" />
+                Export .md
+              </button>
+              <button
+                type="button"
+                className="navlink"
+                onClick={() => setMessages([])}
+                title="Start a new chat"
+              >
+                <RotateCcw size={13} className="inline mr-1" />
+                New chat
+              </button>
+            </>
           )}
 
           <button
             className="theme"
             aria-label={dark ? "Use light theme" : "Use dark theme"}
-            onClick={() => setDark(!dark)}
+            onClick={toggle}
           >
             <ThemeIconSwap
               dark={dark}
@@ -278,6 +546,58 @@ export function AskPage() {
       </div>
 
       <main className="chat-scroll">
+        <AnimatePresence>
+          {showHistory && (savedHistory.data?.length ?? 0) > 0 && (
+            <motion.section
+              className="wrap chat-container chat-history-drawer"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.22 }}
+              style={{ overflow: "hidden", marginBottom: 16 }}
+            >
+              <div className="chat-history-head">
+                <span>Saved questions ({savedHistory.data!.length})</span>
+                <button
+                  type="button"
+                  onClick={() => clearHistory.mutate()}
+                  disabled={clearHistory.isPending}
+                >
+                  Clear all
+                </button>
+              </div>
+              <div className="ask-history-list">
+                {savedHistory.data!.slice(0, 8).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="ask-history-item"
+                    onClick={() => {
+                      setMessages([
+                        {
+                          id: item.id + "-u",
+                          role: "user",
+                          text: item.question,
+                          mode: item.task,
+                        },
+                        {
+                          id: item.id + "-a",
+                          role: "assistant",
+                          text: item.response.draft,
+                          answer: item.response,
+                        },
+                      ]);
+                      setShowHistory(false);
+                    }}
+                  >
+                    <span>{item.question}</span>
+                    <small>{item.task}</small>
+                  </button>
+                ))}
+              </div>
+            </motion.section>
+          )}
+        </AnimatePresence>
         <div className="wrap chat-container">
           {messages.length === 0 ? (
             <SwissReveal className="chat-empty">
@@ -295,7 +615,8 @@ export function AskPage() {
               </h1>
               <p>
                 Ask anything about how the repository works, where features live,
-                or how modules connect. Follow-up questions stay in context.
+                or how modules connect. Press <kbd>Ctrl+K</kbd> anytime to
+                navigate.
               </p>
               <div className="ask-starters">
                 {STARTERS.map((s) => (
@@ -304,8 +625,12 @@ export function AskPage() {
                     type="button"
                     className="ask-starter-chip"
                     disabled={!current || ask.isPending}
-                    whileHover={current && !ask.isPending ? { y: -2 } : undefined}
-                    whileTap={current && !ask.isPending ? { scale: 0.97 } : undefined}
+                    whileHover={
+                      current && !ask.isPending ? { y: -2 } : undefined
+                    }
+                    whileTap={
+                      current && !ask.isPending ? { scale: 0.97 } : undefined
+                    }
                     onClick={() => send(s)}
                   >
                     <Sparkles size={12} />
@@ -347,55 +672,22 @@ export function AskPage() {
                     >
                       <div className="chat-bubble-head">
                         <span className="chat-role">RepoMind</span>
-                        {msg.answer && (
-                          <span className="ask-answer-meta">
-                            {(msg.answer.inferenceMs / 1000).toFixed(1)}s
-                          </span>
-                        )}
+                        <div className="inline-flex items-center gap-2">
+                          {msg.answer && (
+                            <span className="ask-answer-meta">
+                              {(msg.answer.inferenceMs / 1000).toFixed(1)}s
+                            </span>
+                          )}
+                          {!msg.error && <CopyButton text={msg.text} />}
+                        </div>
                       </div>
-                      <div className="chat-answer-text">{msg.text}</div>
+                      <FormattedAnswer text={msg.text} />
 
                       {msg.answer && msg.answer.results.length > 0 && (
-                        <details className="chat-sources">
-                          <summary>
-                            <ChevronDown size={14} />
-                            Sources ({msg.answer.results.length})
-                          </summary>
-                          <div className="ask-evidence-grid">
-                            {msg.answer.results.map((cite, idx) => (
-                              <article
-                                key={`${cite.file}-${cite.start}-${idx}`}
-                                className="ask-cite"
-                              >
-                                <div className="ask-cite-head">
-                                  <span className="ask-cite-path">
-                                    <FileCode2 size={13} />
-                                    {cite.path}
-                                  </span>
-                                  <div className="ask-cite-links">
-                                    <span className="ask-cite-lines">
-                                      L{cite.start}
-                                      {cite.end !== cite.start
-                                        ? `–${cite.end}`
-                                        : ""}
-                                    </span>
-                                    {current && (
-                                      <Link
-                                        href={`/explore?project=${encodeURIComponent(
-                                          current.id,
-                                        )}&file=${encodeURIComponent(cite.file)}`}
-                                        className="ask-cite-open"
-                                      >
-                                        Open <ArrowUpRight size={12} />
-                                      </Link>
-                                    )}
-                                  </div>
-                                </div>
-                                <pre>{cite.snippet}</pre>
-                              </article>
-                            ))}
-                          </div>
-                        </details>
+                        <SourcesDrawer
+                          results={msg.answer.results}
+                          projectId={current?.id}
+                        />
                       )}
                     </div>
                   </motion.div>
@@ -403,12 +695,26 @@ export function AskPage() {
               )}
 
               {ask.isPending && (
-                <div className="chat-msg chat-msg--assistant">
+                <motion.div
+                  className="chat-msg chat-msg--assistant"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                >
                   <div className="chat-bubble chat-bubble--assistant chat-bubble--pending">
                     <LoaderCircle size={15} className="animate-spin" />
-                    <span>Reading repository &amp; writing answer…</span>
+                    <AnimatePresence mode="wait">
+                      <motion.span
+                        key={stageIdx}
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{ duration: 0.16 }}
+                      >
+                        {STAGES[stageIdx]}
+                      </motion.span>
+                    </AnimatePresence>
                   </div>
-                </div>
+                </motion.div>
               )}
               <div ref={bottomRef} />
             </div>
@@ -419,7 +725,12 @@ export function AskPage() {
       <footer className="chat-dock">
         <div className="wrap chat-container">
           <div className="ask-modes" role="group" aria-label="Question mode">
-            {MODES.map((m) => (
+            {[
+              ...MODES,
+              ...(otherCommits.length > 0
+                ? ([{ id: "compare", label: "Compare" }] as const)
+                : []),
+            ].map((m) => (
               <button
                 key={m.id}
                 type="button"
@@ -452,9 +763,7 @@ export function AskPage() {
               type="text"
               aria-label="Ask a question about the repository"
               placeholder={
-                current
-                  ? `Message ${current.repository}…`
-                  : "Import a repository first…"
+                current ? PLACEHOLDERS[phIdx] : "Import a repository first…"
               }
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -464,7 +773,17 @@ export function AskPage() {
               type="submit"
               disabled={!current || !input.trim() || ask.isPending}
             >
-              <Send size={14} />
+              <motion.span
+                className="inline-flex"
+                animate={
+                  input.trim() && !ask.isPending
+                    ? { x: [0, 2, 0] }
+                    : { x: 0 }
+                }
+                transition={{ duration: 0.3 }}
+              >
+                <Send size={14} />
+              </motion.span>
               Send
             </KeycapButton>
           </form>

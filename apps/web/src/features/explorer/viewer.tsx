@@ -15,11 +15,13 @@ export function Viewer({
   language,
   line,
   path,
+  dark = false,
 }: {
   source: string;
   language: string;
   line: number;
   path: string;
+  dark?: boolean;
 }) {
   preinit("/editor/source.css", { as: "style" });
   const host = useRef<HTMLDivElement>(null);
@@ -34,20 +36,31 @@ export function Viewer({
         : language === "TSX"
           ? "typescript"
           : language.toLowerCase();
-    api.editor.defineTheme("repo", {
+    api.editor.defineTheme("repo-light", {
+      base: "vs",
+      inherit: true,
+      rules: [],
+      colors: {
+        "editor.background": "#ffffff",
+        "editor.lineHighlightBackground": "#f5f3ee",
+        "editorLineNumber.activeForeground": "#e04f26",
+        "editorLineNumber.foreground": "#8c939e",
+      },
+    });
+    api.editor.defineTheme("repo-dark", {
       base: "vs-dark",
       inherit: true,
       rules: [],
       colors: {
-        "editor.background": "#0d1320",
-        "editor.lineHighlightBackground": "#1c315a",
-        "editorLineNumber.activeForeground": "#91baff",
+        "editor.background": "#131518",
+        "editor.lineHighlightBackground": "#1e2229",
+        "editorLineNumber.activeForeground": "#f0643d",
       },
     });
     const pane = api.editor.create(host.current, {
       value: source,
       language: id,
-      theme: "repo",
+      theme: dark ? "repo-dark" : "repo-light",
       readOnly: true,
       domReadOnly: true,
       ariaLabel: path,
@@ -56,7 +69,7 @@ export function Viewer({
       minimap: { enabled: false },
       fontSize: 13,
       lineHeight: 22,
-      fontFamily: "Consolas, monospace",
+      fontFamily: "var(--font-mono), Consolas, monospace",
       scrollBeyondLastLine: false,
       renderLineHighlight: "all",
       padding: { top: 12 },
@@ -69,11 +82,18 @@ export function Viewer({
       model?.dispose();
       instance.current = null;
     };
-  }, [loaded, source, language, path]);
+  }, [loaded, source, language, path, dark]);
+
+  useEffect(() => {
+    if (!loaded || !window.repoEditor) return;
+    window.repoEditor.editor.setTheme(dark ? "repo-dark" : "repo-light");
+  }, [dark, loaded]);
+
   useEffect(() => {
     instance.current?.setPosition({ lineNumber: line, column: 1 });
     instance.current?.revealLineInCenter(line);
   }, [line, loaded, source, path]);
+
   return (
     <>
       <Script src="/editor/source.js" onReady={() => ready(true)} />

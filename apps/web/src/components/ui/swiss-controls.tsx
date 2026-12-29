@@ -1,7 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { Check, Copy } from "lucide-react";
 import {
   AnimatePresence,
   motion,
@@ -237,5 +238,97 @@ export function ThemeIconSwap({
         {dark ? sun : moon}
       </motion.span>
     </AnimatePresence>
+  );
+}
+
+export function CopyButton({
+  text,
+  label = "Copy",
+  className = "",
+}: {
+  text: string;
+  label?: string;
+  className?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  const reduced = useReducedMotion();
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
+  return (
+    <motion.button
+      type="button"
+      onClick={handleCopy}
+      aria-label={copied ? "Copied" : label}
+      className={`swiss-copy-btn ${copied ? "copied" : ""} ${className}`.trim()}
+      whileTap={reduced ? undefined : { scale: 0.94 }}
+    >
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span
+          key={copied ? "check" : "copy"}
+          className="inline-flex items-center gap-1.5"
+          initial={reduced ? undefined : { opacity: 0, y: 4 }}
+          animate={reduced ? undefined : { opacity: 1, y: 0 }}
+          exit={reduced ? undefined : { opacity: 0, y: -4 }}
+          transition={{ duration: 0.14 }}
+        >
+          {copied ? <Check size={12} /> : <Copy size={12} />}
+          {copied ? "Copied" : label}
+        </motion.span>
+      </AnimatePresence>
+    </motion.button>
+  );
+}
+
+export function AnimatedNumber({ value }: { value: number }) {
+  const reduced = useReducedMotion();
+  const [display, setDisplay] = useState(value);
+  useEffect(() => {
+    if (reduced) {
+      setDisplay(value);
+      return;
+    }
+    const start = display;
+    const diff = value - start;
+    if (diff === 0) return;
+    let frame = 0;
+    const t0 = performance.now();
+    const duration = 420;
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - t0) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setDisplay(Math.round(start + diff * eased));
+      if (p < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, reduced]);
+  return <>{display}</>;
+}
+
+import { useScroll, useSpring } from "motion/react";
+
+export function ScrollProgressRule() {
+  const reduced = useReducedMotion();
+  const { scrollYProgress } = useScroll();
+  const scaleX = useSpring(scrollYProgress, {
+    stiffness: 260,
+    damping: 30,
+    restDelta: 0.001,
+  });
+  if (reduced) return null;
+  return (
+    <motion.div
+      aria-hidden="true"
+      className="swiss-scroll-rule"
+      style={{ scaleX }}
+    />
   );
 }

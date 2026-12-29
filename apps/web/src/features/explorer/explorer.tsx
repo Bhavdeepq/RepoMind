@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
@@ -12,13 +13,17 @@ import {
   GitCommitHorizontal,
   Layers,
   LoaderCircle,
+  Moon,
   Plus,
   RefreshCw,
+  Sun,
   Trash2,
   Search,
   X,
 } from "lucide-react";
 import { read } from "@/lib/api";
+import { useTheme } from "@/lib/theme";
+import { CopyButton, ThemeIconSwap } from "@/components/ui/swiss-controls";
 import { Viewer } from "./viewer";
 import { RepositoryGraph, type GraphData } from "./repository-graph";
 
@@ -63,6 +68,7 @@ import { busy, change, type Action } from "@/lib/imports";
 export function Explorer({
   personal,
 }: { personal?: { login: string; csrfToken: string } } = {}) {
+  const { dark, toggle } = useTheme();
   const root = personal ? "/workspace/indexes" : "/public/indexes";
   const scope = personal?.login ?? null;
   const [chosen, choose] = useState("");
@@ -137,7 +143,7 @@ export function Explorer({
     modal.current?.showModal();
   };
   return (
-    <div className="surface explorer">
+    <div className={dark ? "surface dark explorer" : "surface explorer"}>
       <header>
         <Link className="logo" href="/">
           <Layers size={25} /> RepoMind
@@ -147,6 +153,17 @@ export function Explorer({
           {personal ? personal.login + " · Workspace" : "Public explorer"}
         </span>
         <div className="tools">
+          <button
+            className="theme"
+            aria-label={dark ? "Use light theme" : "Use dark theme"}
+            onClick={toggle}
+          >
+            <ThemeIconSwap
+              dark={dark}
+              sun={<Sun size={16} />}
+              moon={<Moon size={16} />}
+            />
+          </button>
           {shown && (
             <select
               aria-label="Repository and commit"
@@ -263,6 +280,7 @@ export function Explorer({
           )}
           root={root}
           csrf={personal?.csrfToken}
+          dark={dark}
         />
       ) : (
         <section className="empty">
@@ -374,6 +392,7 @@ function Workspace({
   run,
   root,
   csrf,
+  dark = false,
 }: {
   preview: boolean;
   closePreview: () => void;
@@ -381,6 +400,7 @@ function Workspace({
   run: Job;
   root: string;
   csrf?: string;
+  dark?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const graphDialog = useRef<HTMLDialogElement>(null);
@@ -498,8 +518,12 @@ function Workspace({
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const file = params.get("file");
+    const targetLine = Number(params.get("line"));
     if (params.get("project") === run.id && file) {
       setPath(file);
+      if (Number.isFinite(targetLine) && targetLine > 0) {
+        select({ line: targetLine, n: 1 });
+      }
       show("Source");
     }
   }, [run.id]);
@@ -913,7 +937,14 @@ function Workspace({
       <div className="mobile-tabs">
         {["Files", "Source", "Outline"].map((t) => (
           <button key={t} aria-pressed={t === tab} onClick={() => show(t)}>
-            {t}
+            {t === tab && (
+              <motion.span
+                layoutId="explorer-mobile-tab"
+                className="mobile-tab-bar"
+                transition={{ type: "spring", stiffness: 520, damping: 34 }}
+              />
+            )}
+            <span>{t}</span>
           </button>
         ))}
       </div>
@@ -949,6 +980,17 @@ function Workspace({
                         show("Source");
                       }}
                     >
+                      {f === file && (
+                        <motion.span
+                          layoutId="explorer-file-bar"
+                          className="row-active-bar"
+                          transition={{
+                            type: "spring",
+                            stiffness: 520,
+                            damping: 34,
+                          }}
+                        />
+                      )}
                       <FileCode2 size={15} />
                       <span dir="rtl">
                         <bdi>{f.path}</bdi>
@@ -963,7 +1005,10 @@ function Workspace({
             initial={citation.line}
             doc={content.data}
             repo={run.repository}
+            runId={run.id}
+            fileId={file.id}
             jump={() => show("Source")}
+            dark={dark}
           />
         ) : (
           <section className="source-pane">
@@ -979,12 +1024,18 @@ function DocumentPane({
   initial,
   doc,
   repo,
+  runId,
+  fileId,
   jump,
+  dark = false,
 }: {
   initial: number;
   doc: Source;
   repo: string;
+  runId: string;
+  fileId: string;
   jump: () => void;
+  dark?: boolean;
 }) {
   const [line, go] = useState(initial);
   const [filter, find] = useState("");
@@ -998,17 +1049,34 @@ function DocumentPane({
         <h2>
           <Code2 size={16} />
           <span title={doc.path}>{doc.path}</span>
+          <CopyButton
+            label="Link"
+            text={
+              typeof window !== "undefined"
+                ? `${window.location.origin}/explore?project=${encodeURIComponent(runId)}&file=${encodeURIComponent(fileId)}&line=${line}`
+                : ""
+            }
+          />
           <a target="_blank" rel="noreferrer" href={href}>
             L{line}
             <ArrowUpRight size={14} />
           </a>
         </h2>
-        <Viewer
-          source={doc.source}
-          language={doc.language}
-          line={line}
-          path={doc.path}
-        />
+        <motion.div
+          key={doc.path}
+          className="editor-host"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.16 }}
+        >
+          <Viewer
+            source={doc.source}
+            language={doc.language}
+            line={line}
+            path={doc.path}
+            dark={dark}
+          />
+        </motion.div>
         <footer>
           {doc.language} · {doc.analysis.status} <span>Read only</span>
         </footer>
@@ -1045,6 +1113,13 @@ function DocumentPane({
                 jump();
               }}
             >
+              {line === s.start && (
+                <motion.span
+                  layoutId="explorer-sym-bar"
+                  className="row-active-bar"
+                  transition={{ type: "spring", stiffness: 520, damping: 34 }}
+                />
+              )}
               <Braces size={14} />
               <span>{s.name}</span>
               <small>{s.start}</small>

@@ -1,7 +1,16 @@
 "use client";
 import { useEffect, useRef, useState, useMemo } from "react";
 import { Vector3, Euler } from "three";
-import { Pause, Play, Plus, Minus, Scan, Move3d } from "lucide-react";
+import { motion } from "motion/react";
+import {
+  Download,
+  Pause,
+  Play,
+  Plus,
+  Minus,
+  Scan,
+  Move3d,
+} from "lucide-react";
 import type { GraphData } from "./repository-graph";
 const tau = 2 * Math.PI;
 const palette = [
@@ -62,6 +71,9 @@ export function Graph3D({
   const [playing, play] = useState(true);
   const [folder, focus] = useState("");
   const [hint, setHint] = useState("");
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(
+    null,
+  );
   const command = useRef((_: string) => {
     void _;
   });
@@ -92,8 +104,11 @@ export function Graph3D({
     let w = 0,
       h = 0,
       zoom = 1,
+      targetZoom = 1,
       yaw = 0,
+      targetYaw = 0,
       tilt = 0,
+      targetTilt = 0,
       t = 0,
       frame = 0,
       last = 0;
@@ -112,13 +127,13 @@ export function Graph3D({
     });
     resize.observe(el);
     const reset = () => {
-      zoom = 1;
-      yaw = 0;
-      tilt = 0;
+      targetZoom = 1;
+      targetYaw = 0;
+      targetTilt = 0;
       focus("");
     };
     const scale = (factor: number) => {
-      zoom = Math.max(0.55, Math.min(6, zoom * factor));
+      targetZoom = Math.max(0.55, Math.min(6, targetZoom * factor));
     };
     command.current = (cmd) => {
       if (cmd === "fit") reset();
@@ -160,12 +175,21 @@ export function Graph3D({
             )?.name ?? "";
       }
       setHint(hover);
+      if (hover) {
+        const match = lookup.get(hover);
+        setTip(
+          match ? { x: match.point.x, y: match.point.y, text: hover } : null,
+        );
+      } else {
+        setTip(null);
+      }
       el.style.cursor = hover || hoverGroup ? "pointer" : "grab";
     };
     const leave = () => {
       hover = "";
       hoverGroup = "";
       setHint("");
+      setTip(null);
     };
     el.onpointerdown = (e) => {
       el.setPointerCapture(e.pointerId);
@@ -179,11 +203,13 @@ export function Graph3D({
     el.onpointermove = (e) => {
       if (!drag) return pick(e);
       leave();
-      yaw += (e.clientX - drag.x) * 0.008;
-      tilt = Math.max(
+      targetYaw += (e.clientX - drag.x) * 0.008;
+      yaw = targetYaw;
+      targetTilt = Math.max(
         -0.62,
-        Math.min(0.62, tilt + (e.clientY - drag.y) * 0.006),
+        Math.min(0.62, targetTilt + (e.clientY - drag.y) * 0.006),
       );
+      tilt = targetTilt;
       drag.x = e.clientX;
       drag.y = e.clientY;
     };
@@ -197,7 +223,7 @@ export function Graph3D({
         if (file) state.current.onSelect(file.id);
         else {
           focus(hoverGroup === state.current.folder ? "" : hoverGroup);
-          zoom = 1;
+          targetZoom = 1;
           leave();
         }
       }
@@ -240,8 +266,11 @@ export function Graph3D({
         const next = lookup.get(current);
         if (next && folder && groups[next.group].name !== folder)
           focus(groups[next.group].name);
-        if (next && !folder && zoom > 1.1) zoom = 1;
+        if (next && !folder && targetZoom > 1.1) targetZoom = 1;
       }
+      zoom += (targetZoom - zoom) * 0.16;
+      yaw += (targetYaw - yaw) * 0.16;
+      tilt += (targetTilt - tilt) * 0.16;
       if (playing && !drag && !hover && !hoverGroup)
         t += Math.min(0.05, (now - last) / 1000);
       last = now;
@@ -369,6 +398,16 @@ export function Graph3D({
           const radius = hot ? 6 : (small ? 2.35 : 3.3) + p.z * 1.1;
           if (hot || g.name === hoverGroup || connected.has(f.path))
             glow(p.x, p.y, 16, g.color, isDark);
+          if (hot) {
+            const pulse = 8 + ((t * 14) % 14);
+            ctx.strokeStyle = isDark
+              ? `rgba(240, 100, 61, ${Math.max(0.1, 1 - (pulse - 8) / 14)})`
+              : `rgba(224, 79, 38, ${Math.max(0.1, 1 - (pulse - 8) / 14)})`;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, pulse, 0, tau);
+            ctx.stroke();
+          }
           disk(p.x, p.y, radius + 1, g.color + "80");
           disk(
             p.x,
@@ -498,7 +537,19 @@ export function Graph3D({
           </select>
         )}
       </div>
-      <canvas ref={canvas} aria-label="3D repository graph" />
+      <div className="universe-stage">
+        <canvas ref={canvas} aria-label="3D repository graph" />
+        {tip && (
+          <motion.div
+            className="universe-tip"
+            initial={{ opacity: 0, scale: 0.94 }}
+            animate={{ opacity: 1, scale: 1 }}
+            style={{ left: tip.x, top: tip.y }}
+          >
+            {tip.text}
+          </motion.div>
+        )}
+      </div>
       <div className="orbit-bottom">
         <span>{hint || current || "Each dot is a file"}</span>
         <div>
@@ -522,6 +573,18 @@ export function Graph3D({
               name: "Fit all",
               Icon: Scan,
               action: () => command.current("fit"),
+            },
+            {
+              name: "Export PNG",
+              Icon: Download,
+              action: () => {
+                const url = canvas.current?.toDataURL("image/png");
+                if (!url) return;
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "repomind-3d-map.png";
+                a.click();
+              },
             },
           ].map(({ name, Icon, action }) => (
             <button key={name} title={name} aria-label={name} onClick={action}>

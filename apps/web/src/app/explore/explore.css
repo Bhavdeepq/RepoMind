@@ -685,3 +685,51 @@
     flex-basis: 100%;
   }
 }
+
+@keyframes edge-flow {
+  from {
+    stroke-dashoffset: 20;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.repo-map .edge-hot {
+  stroke-dasharray: 6 4;
+  animation: edge-flow 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .repo-map .edge-hot {
+    animation: none;
+    stroke-dasharray: none;
+  }
+}
+
+.explorer .rows button {
+  position: relative;
+}
+
+.row-active-bar {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 3px;
+  background: var(--accent);
+  border-radius: 1px;
+}
+
+.explorer .mobile-tabs button {
+  position: relative;
+}
+
+.mobile-tab-bar {
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+}

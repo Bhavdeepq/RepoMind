@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Minus, Plus, Maximize2, RotateCcw } from "lucide-react";
+import { Download, Minus, Plus, Maximize2, RotateCcw } from "lucide-react";
 import { Graph3D } from "./graph-3d";
 
 type Point = { x: number; y: number };
@@ -215,6 +215,25 @@ export function RepositoryGraph({
         </select>
         {!threeD && <button onClick={() => focus(current)}>Locate</button>}
         <button onClick={onOpen}>Open selected file</button>
+        {!threeD && (
+          <button
+            onClick={() => {
+              const el = svg.current;
+              if (!el) return;
+              const blob = new Blob([el.outerHTML], {
+                type: "image/svg+xml;charset=utf-8",
+              });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "repomind-graph.svg";
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            <Download size={14} /> Export SVG
+          </button>
+        )}
       </div>
       <small>
         {data.nodes.length} files · {data.edges.length} connections
@@ -340,7 +359,8 @@ export function RepositoryGraph({
               <path
                 key={JSON.stringify([a, b])}
                 d={path}
-                stroke={active ? "#639aff" : "#778698"}
+                className={active ? "edge-hot" : undefined}
+                stroke={active ? "#e04f26" : "#778698"}
                 opacity={active ? 1 : 0.38}
                 strokeWidth={active ? 2.5 : 1.4}
                 fill="none"
