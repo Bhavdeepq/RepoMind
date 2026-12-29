@@ -130,6 +130,7 @@ export function AskPage() {
             mode,
             previous: previous.slice(0, 120),
             save: false,
+            allow_external: true,
           }),
         },
       );
