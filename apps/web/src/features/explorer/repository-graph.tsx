@@ -14,11 +14,11 @@ export type GraphData = {
 };
 const colors = [
   "#70c9ea",
-  "#9dd899",
+  "#85aaff",
   "#c2a2ff",
-  "#efb16c",
-  "#69d6c3",
-  "#f098aa",
+  "#618dff",
+  "#75d3ff",
+  "#afc9ff",
 ];
 const folder = (path: string) =>
   path.slice(0, Math.max(0, path.lastIndexOf("/"))) || ".";
@@ -88,18 +88,20 @@ function layout(data: GraphData, compact: boolean) {
 }
 
 export function RepositoryGraph({
+  start3D = false,
   data,
   current,
   onSelect,
   onOpen,
 }: {
+  start3D?: boolean;
   data: GraphData;
   current: string;
   onSelect: (id: string, line?: number) => void;
   onOpen: () => void;
 }) {
   const [compact, toggle] = useState(false);
-  const [threeD, setThreeD] = useState(false);
+  const [threeD, setThreeD] = useState(start3D);
   const [offsets, move] = useState(new Map<string, Point>());
   const [camera, setCamera] = useState({ ...origin, z: 1 });
   const [filter, find] = useState("");
@@ -164,7 +166,7 @@ export function RepositoryGraph({
     });
   }
   return (
-    <div className="graph-content">
+    <div className={threeD ? "graph-content spatial" : "graph-content"}>
       <div className="graph-tools">
         <button aria-pressed={!threeD} onClick={() => setThreeD(false)}>
           2D map
@@ -172,30 +174,34 @@ export function RepositoryGraph({
         <button aria-pressed={threeD} onClick={() => setThreeD(true)}>
           3D view
         </button>
-        <button aria-pressed={!compact} onClick={() => switchMode(false)}>
-          Files ({data.nodes.length})
-        </button>
-        <button aria-pressed={compact} onClick={() => switchMode(true)}>
-          Folders ({map.blocks.length})
-        </button>
-        <button aria-label="Zoom out" onClick={() => zoom(0.8)}>
-          <Minus size={16} />
-        </button>
-        <output>{Math.round(camera.z * 100)}%</output>
-        <button aria-label="Zoom in" onClick={() => zoom(1.25)}>
-          <Plus size={16} />
-        </button>
-        <button onClick={fit}>
-          <Maximize2 size={14} /> Fit
-        </button>
-        <button
-          onClick={() => {
-            move(new Map());
-            fit();
-          }}
-        >
-          <RotateCcw size={14} /> Reset
-        </button>
+        {!threeD && (
+          <>
+            <button aria-pressed={!compact} onClick={() => switchMode(false)}>
+              Files ({data.nodes.length})
+            </button>
+            <button aria-pressed={compact} onClick={() => switchMode(true)}>
+              Folders ({map.blocks.length})
+            </button>
+            <button aria-label="Zoom out" onClick={() => zoom(0.8)}>
+              <Minus size={16} />
+            </button>
+            <output>{Math.round(camera.z * 100)}%</output>
+            <button aria-label="Zoom in" onClick={() => zoom(1.25)}>
+              <Plus size={16} />
+            </button>
+            <button onClick={fit}>
+              <Maximize2 size={14} /> Fit
+            </button>
+            <button
+              onClick={() => {
+                move(new Map());
+                fit();
+              }}
+            >
+              <RotateCcw size={14} /> Reset
+            </button>
+          </>
+        )}
       </div>
       <div className="graph-tools">
         <select
@@ -207,16 +213,18 @@ export function RepositoryGraph({
             <option key={n.id}>{n.path}</option>
           ))}
         </select>
-        <button onClick={() => focus(current)}>Locate</button>
+        {!threeD && <button onClick={() => focus(current)}>Locate</button>}
         <button onClick={onOpen}>Open selected file</button>
       </div>
       <small>
-        {data.edges.length} file connections · Import statements by origin ·{" "}
-        {data.resolved} local · {data.standard} Python standard library ·{" "}
-        {data.external} external
+        {data.nodes.length} files · {data.edges.length} connections
       </small>
       <details className="import-gaps">
         <summary>{data.unresolved} unresolved import statements</summary>
+        <p>
+          {data.resolved} local · {data.standard} Python standard library ·{" "}
+          {data.external} external
+        </p>
         {data.unresolved > 100 && <p>Showing the first 100 locations.</p>}
         <div className="graph-list">
           {data.missing?.map(({ path, line }, index) => (
@@ -281,7 +289,7 @@ export function RepositoryGraph({
         }}
       >
         <defs>
-          {["#778698", "#ff975c"].map((color, i) => (
+          {["#778698", "#639aff"].map((color, i) => (
             <marker
               key={color}
               id={"tip" + i}
@@ -332,7 +340,7 @@ export function RepositoryGraph({
               <path
                 key={JSON.stringify([a, b])}
                 d={path}
-                stroke={active ? "#ff975c" : "#778698"}
+                stroke={active ? "#639aff" : "#778698"}
                 opacity={active ? 1 : 0.38}
                 strokeWidth={active ? 2.5 : 1.4}
                 fill="none"
@@ -396,12 +404,12 @@ export function RepositoryGraph({
                       height="36"
                       rx="7"
                       fill="#20262e"
-                      stroke={active ? "#ff975c" : b.color}
+                      stroke={active ? "#639aff" : b.color}
                     />
                   )}
                   <circle
                     r="7"
-                    fill={active ? "#ff975c" : b.color}
+                    fill={active ? "#639aff" : b.color}
                     stroke="#11151c"
                     strokeWidth="2"
                   />
@@ -409,7 +417,7 @@ export function RepositoryGraph({
                     x={compact ? 0 : 12}
                     y={compact ? -26 : 4}
                     textAnchor={compact ? "middle" : "start"}
-                    fill={active ? "#ffb389" : "#f0f3fa"}
+                    fill={active ? "#c9e3ff" : "#f0f3fa"}
                   >
                     {label.length > 18
                       ? label.slice(0, 10) + "…" + label.slice(-7)

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -17,20 +17,10 @@ import {
 } from "lucide-react";
 import { currentUser, read, signOut, type Health } from "@/lib/api";
 import { Access } from "./access";
-import { Stack } from "./stack";
+import { Architecture } from "./architecture";
 
 export function Home({ dashboard = false }: { dashboard?: boolean }) {
   const [light, toggle] = useState(false);
-  const [palette, setPalette] = useState("cobalt");
-  useEffect(() => {
-    const stored = localStorage.getItem("repomind-palette");
-    if (stored && ["moss", "copper", "cobalt"].includes(stored))
-      setPalette(stored);
-  }, []);
-  useEffect(() => {
-    document.documentElement.dataset.palette = palette;
-    localStorage.setItem("repomind-palette", palette);
-  }, [palette]);
   const [panel, setPanel] = useState<"setup" | "design">("setup");
   const dialog = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
@@ -66,24 +56,9 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
             <Layers size={29} strokeWidth={2.5} />
             RepoMind
           </Link>
-          <button className="navlink" onClick={() => open("design")}>
-            Architecture
-          </button>
-          <button className="navlink" onClick={() => open("setup")}>
-            Setup
-          </button>
-          <label className="palette-picker">
-            Color
-            <select
-              aria-label="Color palette"
-              value={palette}
-              onChange={(e) => setPalette(e.target.value)}
-            >
-              <option value="moss">Moss & Lime</option>
-              <option value="copper">Midnight & Copper</option>
-              <option value="cobalt">Ink & Cobalt</option>
-            </select>
-          </label>
+          <a className="navlink" href="#guide">
+            How it works
+          </a>
           <button
             className="theme"
             aria-label={light ? "Use dark theme" : "Use light theme"}
@@ -103,10 +78,13 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
             <a className="outline" href="/api/v1/auth/github/start">
               Sign in <ArrowUpRight size={15} />
             </a>
+          ) : health.data?.localPublicIndex ? (
+            <Link className="outline" href="/explore">
+              My projects <ArrowUpRight size={15} />
+            </Link>
           ) : (
             <button className="outline" onClick={() => open("setup")}>
-              {health.data?.localPublicIndex ? "GitHub setup" : "Get started"}{" "}
-              <ArrowUpRight size={15} />
+              Get started
             </button>
           )}
         </nav>
@@ -123,16 +101,17 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
           <section className="hero">
             <div className="intro">
               <span className="eyebrow">
-                <span className="dash" />A clearer view of your code
+                <span className="dash" />
+                Repository explorer
               </span>
               <h1>
-                Every codebase
+                See how your
                 <br />
-                has a story<span>.</span>
+                code connects<span>.</span>
               </h1>
               <p>
                 {health.data?.localPublicIndex
-                  ? "Find your way around any public repository. See how the pieces connect, ask questions, and follow every answer back to the code."
+                  ? "Explore a GitHub project, see how its files fit together and ask questions in your own words."
                   : "Start with read-only GitHub access. Review which repositories RepoMind can see before sharing any source code."}
               </p>
               {dashboard && !user.isPending && (
@@ -159,29 +138,25 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
                   </button>
                 )}
                 <button className="textbutton" onClick={() => open("design")}>
-                  How it works <ChevronRight size={16} />
+                  Quick guide <ChevronRight size={16} />
                 </button>
               </div>
             </div>
-            <div className="illustration">
-              <span className="art-label art-label-top">
-                01 / THE BIG PICTURE
-              </span>
-              <Stack />
-              <span className="art-label art-label-bottom">
-                A LITTLE CLARITY GOES A LONG WAY ↗
-              </span>
-            </div>
+            <Architecture enabled={!!health.data?.localPublicIndex} />
           </section>
-          <section className="journey" aria-label="How to get started">
+          <section
+            id="guide"
+            className="journey"
+            aria-label="How to get started"
+          >
             <div className="journey-heading">
-              <span>THE SIMPLE VERSION</span>
-              <h2>From unfamiliar to understood.</h2>
+              <span>QUICK START</span>
+              <h2>Start exploring.</h2>
               <p>Three small steps to seeing the whole picture.</p>
             </div>
             <div className="journey-step">
               <span>01</span>
-              <h3>Bring a repository</h3>
+              <h3>Choose a project</h3>
               <p>
                 Choose any public GitHub project. We’ll organize its files for
                 you.
@@ -194,7 +169,7 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
             </div>
             <div className="journey-step">
               <span>03</span>
-              <h3>Ask away</h3>
+              <h3>Ask a question</h3>
               <p>
                 Ask a question in your own words and check the linked source.
               </p>
@@ -204,7 +179,7 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
             <div>
               <Server />
               <div>
-                <h2>API service</h2>
+                <h2>Local service</h2>
                 <span role="status">
                   <i
                     className={
@@ -222,7 +197,7 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
             <div>
               <GitFork />
               <div>
-                <h2>GitHub App</h2>
+                <h2>GitHub sign-in</h2>
                 <button onClick={() => open("setup")}>
                   {health.isError
                     ? "Check setup"
@@ -230,7 +205,9 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
                       ? "Checking…"
                       : configured
                         ? "Configured"
-                        : "Setup required"}
+                        : health.data?.localPublicIndex
+                          ? "Optional"
+                          : "Setup required"}
                   <ArrowUpRight size={14} />
                 </button>
               </div>
@@ -296,21 +273,18 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
           <>
             <h2 id="dialog-heading">How RepoMind works</h2>
             <p>
-              The desktop explorer indexes public GitHub snapshots. GitHub
-              sign-in is separate and only lists granted repository metadata.
+              Start with a public GitHub project. You can explore without
+              signing in.
             </p>
             <ol>
               <li>
-                <strong>Connect.</strong> Verify your identity and review the
-                repositories visible to your GitHub App.
+                Choose Import and enter the project name, such as{" "}
+                <code>pallets/click</code>.
               </li>
+              <li>Open Repository graph to see which files work together.</li>
               <li>
-                <strong>Map.</strong> Inspect files, symbols and imports at an
-                exact commit. Repository code is never run.
-              </li>
-              <li>
-                <strong>Verify.</strong> Future answers will link claims to the
-                exact source lines used as evidence.
+                Choose Search or ask, select Ask about code and type a question.
+                Open a source link to check the answer.
               </li>
             </ol>
           </>

@@ -101,17 +101,18 @@ async function change(input: Action, root: string, csrf?: string) {
 export function Explorer({
   personal,
 }: { personal?: { login: string; csrfToken: string } } = {}) {
-  useEffect(() => {
-    const palette = localStorage.getItem("repomind-palette");
-    document.documentElement.dataset.palette =
-      palette && ["moss", "copper", "cobalt"].includes(palette)
-        ? palette
-        : "cobalt";
-  }, []);
   const root = personal ? "/workspace/indexes" : "/public/indexes";
   const scope = personal?.login ?? null;
   const [chosen, choose] = useState("");
   const [pending, track] = useState("");
+  const [mapId, setMapId] = useState("");
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("map");
+    if (id) {
+      choose(id);
+      setMapId(id);
+    }
+  }, []);
   const [dismissed, dismiss] = useState("");
   const [repo, edit] = useState("");
   const [sha, pin] = useState("");
@@ -130,6 +131,7 @@ export function Explorer({
         track("");
       } else if (!("cancel" in input)) {
         track(id);
+        setMapId(id);
         modal.current?.close();
         edit("");
         pin("");
@@ -284,6 +286,8 @@ export function Explorer({
       )}
       {shown && !jobs.isError ? (
         <Workspace
+          preview={mapId === shown.id}
+          closePreview={() => setMapId("")}
           key={shown.id}
           run={shown}
           versions={versions.filter(
@@ -303,8 +307,8 @@ export function Explorer({
                 : "Explore a public repository"}
           </h1>
           <p>
-            Enter a GitHub owner and repository name to map files, symbols and
-            imports at a specific commit.
+            Choose a public GitHub project to explore its files and ask
+            questions.
           </p>
           <button className="primary" onClick={open}>
             Import repository
@@ -332,30 +336,37 @@ export function Explorer({
           onSubmit={(e) => {
             e.preventDefault();
             action.mutate({
-              repository: repo.trim(),
+              repository: repo
+                .trim()
+                .replace(/^https?:\/\/github\.com\//i, "")
+                .replace(/\/$/, "")
+                .replace(/\.git$/i, ""),
               commit: sha.trim() || null,
             });
           }}
         >
           <label>
-            GitHub owner/repository
+            GitHub link or project name
             <input
               value={repo}
               onChange={(e) => edit(e.target.value)}
               required
-              maxLength={140}
-              placeholder="pallets/click"
+              maxLength={170}
+              placeholder="https://github.com/pallets/click"
             />
           </label>
-          <label>
-            Commit SHA (optional)
-            <input
-              value={sha}
-              onChange={(e) => pin(e.target.value)}
-              placeholder="Latest default branch"
-              pattern="[0-9a-f]{40}"
-            />
-          </label>
+          <details open={!!sha}>
+            <summary>Choose a specific version (optional)</summary>
+            <label>
+              Commit ID
+              <input
+                value={sha}
+                onChange={(e) => pin(e.target.value)}
+                placeholder="Leave blank for the latest version"
+                pattern="[0-9a-f]{40}"
+              />
+            </label>
+          </details>
           {action.isError && <p role="alert">{action.error.message}</p>}
           <button type="submit" className="primary" disabled={action.isPending}>
             Start indexing <ChevronRight size={16} />
@@ -389,11 +400,15 @@ type Reply = {
   outputTokens?: number;
 };
 function Workspace({
+  preview,
+  closePreview,
   versions,
   run,
   root,
   csrf,
 }: {
+  preview: boolean;
+  closePreview: () => void;
   versions: Job[];
   run: Job;
   root: string;
@@ -520,7 +535,7 @@ function Workspace({
   const graph = useQuery({
     queryKey: ["graph", root, run.id],
     queryFn: () => read<GraphData>(root + "/" + run.id + "/graph"),
-    enabled: graphOpen,
+    enabled: graphOpen || preview,
   });
   const list = files.data ?? [];
   useEffect(() => {
@@ -546,6 +561,36 @@ function Workspace({
   });
   const s = run.summary;
   const skipped = Object.values(s.skipped).reduce((a, b) => a + b, 0);
+  if (preview)
+    return (
+      <section className="project-stage">
+        <div className="stage-heading">
+          <h2>{run.repository}</h2>
+          <button onClick={closePreview}>
+            Browse files & ask questions <ChevronRight size={16} />
+          </button>
+        </div>
+        {graph.isError || files.isError ? (
+          <p>Could not load the map. You can still browse files.</p>
+        ) : graph.data && file ? (
+          <RepositoryGraph
+            start3D
+            data={graph.data}
+            current={file.path}
+            onSelect={(id, line = 1) => {
+              setPath(id);
+              select({ line, n: citation.n + 1 });
+            }}
+            onOpen={() => {
+              closePreview();
+              show("Source");
+            }}
+          />
+        ) : (
+          <p>Building your project map…</p>
+        )}
+      </section>
+    );
   return (
     <>
       <div className="facts">
@@ -573,8 +618,7 @@ function Workspace({
           </button>
           <h2 id="graph-title">Repository graph</h2>
           <p>
-            Static file imports at {run.sha?.slice(0, 8)}. Arrows point from
-            importer to imported file. Scroll to zoom or drag to reposition.
+            Each dot is a file. Arrows on the 2D map point to files it uses.
           </p>
           {graph.isError ? (
             <p>Could not load the graph.</p>

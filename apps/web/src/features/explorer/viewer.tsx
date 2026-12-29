@@ -39,9 +39,9 @@ export function Viewer({
       inherit: true,
       rules: [],
       colors: {
-        "editor.background": "#111214",
-        "editor.lineHighlightBackground": "#32251f",
-        "editorLineNumber.activeForeground": "#ff8650",
+        "editor.background": "#0d1320",
+        "editor.lineHighlightBackground": "#1c315a",
+        "editorLineNumber.activeForeground": "#91baff",
       },
     });
     const pane = api.editor.create(host.current, {
