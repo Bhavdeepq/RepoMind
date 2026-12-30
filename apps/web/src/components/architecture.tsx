@@ -29,7 +29,13 @@ type Job = {
   total: number;
   error: string | null;
 };
-export function Architecture() {
+export function Architecture({
+  personal,
+}: {
+  personal?: { login: string; csrfToken: string };
+} = {}) {
+  const root = personal ? "/workspace/indexes" : "/public/indexes";
+  const scope = personal?.login ?? null;
   const [target, setTarget] = useState("");
   const [repo, edit] = useState("");
   const [file, select] = useState("");
@@ -39,13 +45,13 @@ export function Architecture() {
     setTarget(new URLSearchParams(location.search).get("project") ?? "");
   }, []);
   const jobs = useQuery({
-    queryKey: ["indexes", null],
-    queryFn: () => read<Job[]>("/public/indexes"),
+    queryKey: ["indexes", scope],
+    queryFn: () => read<Job[]>(root),
     refetchInterval: (q) => (q.state.data?.some(busy) ? 1000 : 5000),
   });
   const action = useMutation({
     mutationFn: (repository: string) =>
-      change({ repository }, "/public/indexes"),
+      change({ repository }, root, personal?.csrfToken),
     onSuccess: (id) => {
       setTarget(id);
       select("");
@@ -70,17 +76,17 @@ export function Architecture() {
         ? 18
         : 0;
   const graph = useQuery({
-    queryKey: ["graph", "/public/indexes", job?.id],
-    queryFn: () => read<GraphData>("/public/indexes/" + job!.id + "/graph"),
+    queryKey: ["graph", root, job?.id],
+    queryFn: () => read<GraphData>(root + "/" + job!.id + "/graph"),
     enabled: !!job,
   });
   const data = graph.data;
   const current = data?.nodes.find((n) => n.id === file);
   const preview = useQuery({
-    queryKey: ["preview-file", job?.id, current?.id],
+    queryKey: ["preview-file", root, job?.id, current?.id],
     queryFn: () =>
       read<{ path: string; language: string; source: string }>(
-        `/public/indexes/${job!.id}/files/${current!.id}`,
+        `${root}/${job!.id}/files/${current!.id}`,
       ),
     enabled: !!job && !!current,
   });
@@ -94,8 +100,9 @@ export function Architecture() {
     wasLoading.current = loading;
   }, [loading, job]);
   const [owner, name] = (job?.repository ?? "").split("/");
-  const askUrl = "/ask?project=" + job?.id;
-  const exploreUrl = "/explore?project=" + job?.id;
+  const askUrl =
+    "/ask?project=" + job?.id + (personal ? "&scope=workspace" : "");
+  const exploreUrl = (personal ? "/workspace?project=" : "/explore?project=") + job?.id;
   return (
     <section
       className={"atlas" + (!job ? " empty" : "")}
@@ -104,7 +111,8 @@ export function Architecture() {
       <SwissReveal className="project-copy">
         <div className="atlas-owner">
           <GitBranch size={16} />
-          {owner || "Public GitHub projects"}
+          {owner ||
+            (personal ? `${personal.login} · Workspace` : "Public GitHub projects")}
           {readyJobs.length > 1 && (
             <select
               aria-label="Switch indexed project"

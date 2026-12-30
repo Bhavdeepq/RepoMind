@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     app_origin: str = "http://localhost:3000"
     github_client_id: str = ""
     github_client_secret: SecretStr = SecretStr("")
+    google_client_id: str = ""
+    google_client_secret: SecretStr = SecretStr("")
     auth_limit: int = 30
     local_public_index: bool = False
     index_worker: bool = False
@@ -33,6 +35,8 @@ class Settings(BaseSettings):
             raise ValueError("HTTP only allowed on loopback")
         if bool(self.github_client_id) != bool(self.github_client_secret.get_secret_value()):
             raise ValueError("Configure both GitHub client settings or leave both empty")
+        if bool(self.google_client_id) != bool(self.google_client_secret.get_secret_value()):
+            raise ValueError("Configure both Google client settings or leave both empty")
         Fernet(self.session_key.get_secret_value())
         return self
 
@@ -43,3 +47,7 @@ class Settings(BaseSettings):
     @property
     def callback(self):
         return self.app_origin + "/api/v1/auth/github/callback"
+
+    @property
+    def google_callback(self):
+        return self.app_origin + "/api/v1/auth/google/callback"

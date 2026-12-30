@@ -46,6 +46,32 @@ def provision(db: Connection, github_id: int, login: str):
     return user
 
 
+def provision_google(db: Connection, google_sub: str, login: str):
+    user = db.scalar(
+        text("""
+        INSERT INTO users(google_sub,login) VALUES (:sub,:login)
+        ON CONFLICT(google_sub) DO UPDATE SET login=excluded.login, updated_at=now()
+        RETURNING id
+    """),
+        {"sub": google_sub, "login": login},
+    )
+    scope(db, user)
+    wid = db.scalar(
+        text("""
+        INSERT INTO workspaces(owner_id,name) VALUES (:id,:name)
+        ON CONFLICT(owner_id) DO UPDATE SET name=excluded.name RETURNING id
+    """),
+        {"id": user, "name": f"{login}'s workspace"},
+    )
+    db.execute(
+        text("""
+        INSERT INTO memberships VALUES (:wid,:id,'owner') ON CONFLICT DO NOTHING
+    """),
+        {"id": user, "wid": wid},
+    )
+    return user
+
+
 def ready(engine) -> bool:
     with engine.connect() as db:
         return bool(

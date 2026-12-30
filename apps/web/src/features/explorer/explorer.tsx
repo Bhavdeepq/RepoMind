@@ -21,7 +21,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { read } from "@/lib/api";
+import { read, type Health } from "@/lib/api";
 import { useTheme } from "@/lib/theme";
 import { CopyButton, ThemeIconSwap } from "@/components/ui/swiss-controls";
 import { Viewer } from "./viewer";
@@ -88,6 +88,10 @@ export function Explorer({
   const [sha, pin] = useState("");
   const modal = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
+  const health = useQuery({
+    queryKey: ["health"],
+    queryFn: () => read<Health>("/health/live"),
+  });
   const jobs = useQuery({
     queryKey: ["indexes", scope],
     queryFn: () => read<Job[]>(root),
@@ -223,6 +227,14 @@ export function Explorer({
             <Plus size={17} />
             Import
           </button>
+          {!personal && health.data?.googleConfigured && (
+            <a
+              className="outline"
+              href="/api/v1/auth/google/start?destination=/workspace"
+            >
+              Sign in with Google
+            </a>
+          )}
         </div>
       </header>
       {jobs.isError && (

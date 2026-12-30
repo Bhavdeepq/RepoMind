@@ -57,6 +57,7 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
     dialog.current?.showModal();
   };
   const configured = health.data?.githubConfigured && !health.isError;
+  const googleConfigured = health.data?.googleConfigured && !health.isError;
   const signedIn = !user.isError && user.data;
   const githubLink = configured && !user.isError;
 
@@ -97,13 +98,34 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
             />
           </button>
           {signedIn ? (
-            <KeycapButton
-              variant="surface"
-              disabled={logout.isPending}
-              onClick={() => logout.mutate(signedIn.csrfToken)}
-            >
-              Sign out
-            </KeycapButton>
+            <>
+              {health.data?.localPublicIndex && (
+                <KeycapLink variant="surface" href="/workspace">
+                  My workspace <ArrowUpRight size={15} />
+                </KeycapLink>
+              )}
+              <KeycapButton
+                variant="surface"
+                disabled={logout.isPending}
+                onClick={() => logout.mutate(signedIn.csrfToken)}
+              >
+                Sign out
+              </KeycapButton>
+            </>
+          ) : googleConfigured ? (
+            <>
+              {health.data?.localPublicIndex && (
+                <Link className="navlink" href="/explore">
+                  Public explorer
+                </Link>
+              )}
+              <KeycapAnchor
+                variant="surface"
+                href="/api/v1/auth/google/start?destination=/"
+              >
+                Sign in with Google <ArrowUpRight size={15} />
+              </KeycapAnchor>
+            </>
           ) : githubLink ? (
             <KeycapAnchor variant="surface" href="/api/v1/auth/github/start">
               Sign in <ArrowUpRight size={15} />
@@ -137,7 +159,7 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
               </div>
             </section>
           ) : health.data?.localPublicIndex ? (
-            <Architecture />
+            <Architecture personal={signedIn || undefined} />
           ) : (
             <section className="hero">
               <SwissReveal className="intro">

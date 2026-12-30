@@ -102,8 +102,16 @@ def create_app(settings: Settings | None = None, transport=None):
 
     @app.get("/api/v1/health/live")
     def live():
-        flags = {"localPublicIndex": True} if cfg.local_public_index else {}
-        return {"status": "ok", "githubConfigured": bool(cfg.github_client_id), **flags}
+        flags = {}
+        if cfg.local_public_index:
+            flags["localPublicIndex"] = True
+        if cfg.google_client_id:
+            flags["googleConfigured"] = True
+        return {
+            "status": "ok",
+            "githubConfigured": bool(cfg.github_client_id),
+            **flags,
+        }
 
     @app.get("/internal/ready")
     def readiness():

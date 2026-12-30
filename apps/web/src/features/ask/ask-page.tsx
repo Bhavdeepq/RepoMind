@@ -19,7 +19,7 @@ import {
   Sparkles,
   Sun,
 } from "lucide-react";
-import { read } from "@/lib/api";
+import { currentUser, read, type Health } from "@/lib/api";
 import { useTheme } from "@/lib/theme";
 import {
   CopyButton,
@@ -170,9 +170,11 @@ function FormattedAnswer({ text }: { text: string }) {
 function SourcesDrawer({
   results,
   projectId,
+  workspacePath = "/explore",
 }: {
   results: Citation[];
   projectId?: string;
+  workspacePath?: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -220,7 +222,7 @@ function SourcesDrawer({
                       <CopyButton text={cite.snippet} />
                       {projectId && (
                         <Link
-                          href={`/explore?project=${encodeURIComponent(
+                          href={`${workspacePath}?project=${encodeURIComponent(
                             projectId,
                           )}&file=${encodeURIComponent(cite.file)}`}
                           className="ask-cite-open"
@@ -268,9 +270,21 @@ export function AskPage() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  const user = useQuery({
+    queryKey: ["me"],
+    queryFn: currentUser,
+  });
+  const health = useQuery({
+    queryKey: ["health"],
+    queryFn: () => read<Health>("/health/live"),
+  });
+  const personal = !user.isError && user.data ? user.data : null;
+  const root = personal ? "/workspace/indexes" : "/public/indexes";
+  const scope = personal?.login ?? null;
+
   const jobs = useQuery({
-    queryKey: ["indexes", null],
-    queryFn: () => read<Job[]>("/public/indexes"),
+    queryKey: ["indexes", scope],
+    queryFn: () => read<Job[]>(root),
   });
 
   const readyJobs = (jobs.data ?? []).filter((j) => j.state === "ready");
@@ -283,7 +297,7 @@ export function AskPage() {
     : [];
 
   const savedHistory = useQuery({
-    queryKey: ["ask-history", current?.id],
+    queryKey: ["ask-history", root, current?.id],
     queryFn: () =>
       read<
         {
@@ -293,16 +307,19 @@ export function AskPage() {
           response: Answer;
           created_at: string;
         }[]
-      >(`/public/indexes/${current!.id}/history`),
+      >(`${root}/${current!.id}/history`),
     enabled: !!current,
   });
 
   const clearHistory = useMutation({
     mutationFn: async () => {
       if (!current) return;
-      await fetch(`/api/v1/public/indexes/${current.id}/history`, {
+      await fetch(`/api/v1${root}/${current.id}/history`, {
         method: "DELETE",
-        headers: { "X-RepoMind-Local": "1" },
+        headers: {
+          "X-RepoMind-Local": "1",
+          ...(personal ? { "X-CSRF-Token": personal.csrfToken } : {}),
+        },
       });
     },
     onSuccess: () => {
@@ -322,14 +339,13 @@ export function AskPage() {
       previous: string;
     }) => {
       if (!current) throw new Error("No indexed project selected.");
-      const response = await fetch(
-        `/api/v1/public/indexes/${current.id}/ask`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-RepoMind-Local": "1",
-          },
+      const response = await fetch(`/api/v1${root}/${current.id}/ask`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-RepoMind-Local": "1",
+          ...(personal ? { "X-CSRF-Token": personal.csrfToken } : {}),
+        },
           body: JSON.stringify({
             query,
             mode,
@@ -419,13 +435,24 @@ export function AskPage() {
           <Link
             href={
               current
-                ? `/explore?project=${encodeURIComponent(current.id)}`
-                : "/explore"
+                ? `${personal ? "/workspace" : "/explore"}?project=${encodeURIComponent(current.id)}`
+                : personal
+                  ? "/workspace"
+                  : "/explore"
             }
             className="navlink"
           >
             Browse files
           </Link>
+
+          {!personal && health.data?.googleConfigured && (
+            <a
+              href="/api/v1/auth/google/start?destination=/ask"
+              className="navlink"
+            >
+              Sign in with Google
+            </a>
+          )}
 
           {(savedHistory.data?.length ?? 0) > 0 && (
             <button
@@ -687,6 +714,7 @@ export function AskPage() {
                         <SourcesDrawer
                           results={msg.answer.results}
                           projectId={current?.id}
+                          workspacePath={personal ? "/workspace" : "/explore"}
                         />
                       )}
                     </div>

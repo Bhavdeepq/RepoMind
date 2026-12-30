@@ -6,6 +6,7 @@ export type User = {
 export type Health = {
   status: string;
   githubConfigured: boolean;
+  googleConfigured?: boolean;
   localPublicIndex?: boolean;
 };
 export type Installation = { id: number; account: string };
