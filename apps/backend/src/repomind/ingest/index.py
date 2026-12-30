@@ -6,6 +6,7 @@ import time
 from collections import Counter
 from contextlib import contextmanager
 from importlib.metadata import version
+from threading import Event
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -29,6 +30,7 @@ PIPELINE = "ast-3:" + ",".join(
 )
 ACTIVE = "state in ('queued','fetching','parsing')"
 OWNER_SCOPE = "owner_id IS NOT DISTINCT FROM NULLIF(current_setting('app.user_id', true), '')::uuid"
+WAKE = Event()
 
 
 @contextmanager
@@ -97,7 +99,8 @@ def enqueue(engine, target: Target, request_id: UUID, owner=None):
                 "owner": owner,
             },
         )
-        return job, True
+    WAKE.set()
+    return job, True
 
 
 class Cancelled(Exception):
@@ -142,7 +145,7 @@ def build(engine, job, target, download=fetch, owner=None):
         now = time.monotonic()
         if now - started > 900:
             raise Rejected("Indexing deadline exceeded.")
-        if now - last > 1:
+        if now - last > 5:
             with local_db(engine, owner) as db:
                 if not db.scalar(
                     text(
@@ -197,9 +200,9 @@ def build(engine, job, target, download=fetch, owner=None):
                         "id": job,
                     }
                 )
-        for i in range(0, len(fresh), 64):
+        for i in range(0, len(fresh), 256):
             checkpoint()
-            batch = fresh[i : i + 64]
+            batch = fresh[i : i + 256]
             results = parse_batch([(r["language"], r["source"]) for r in batch])
             for row, analysis in zip(batch, results, strict=True):
                 row["analysis"] = Jsonb(analysis)

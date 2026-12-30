@@ -31,8 +31,10 @@ type Job = {
 };
 export function Architecture({
   personal,
+  requireAuth = false,
 }: {
   personal?: { login: string; csrfToken: string };
+  requireAuth?: boolean;
 } = {}) {
   const root = personal ? "/workspace/indexes" : "/public/indexes";
   const scope = personal?.login ?? null;
@@ -47,8 +49,16 @@ export function Architecture({
   const jobs = useQuery({
     queryKey: ["indexes", scope],
     queryFn: () => read<Job[]>(root),
-    refetchInterval: (q) => (q.state.data?.some(busy) ? 1000 : 5000),
+    enabled: !requireAuth,
+    refetchInterval: (q) => (q.state.data?.some(busy) ? 400 : 5000),
   });
+  const startImport = (repository: string) => {
+    if (requireAuth) {
+      window.location.assign("/api/v1/auth/google/start?destination=/");
+      return;
+    }
+    action.mutate(repository);
+  };
   const action = useMutation({
     mutationFn: (repository: string) =>
       change({ repository }, root, personal?.csrfToken),
@@ -218,7 +228,7 @@ export function Architecture({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            action.mutate(
+            startImport(
               repo
                 .trim()
                 .replace(/^https?:\/\/github\.com\//i, "")
@@ -232,13 +242,16 @@ export function Architecture({
           </label>
           <div>
             <input
-              required
+              required={!requireAuth}
               id="repo-url"
               value={repo}
               onChange={(e) => edit(e.target.value)}
               placeholder="GitHub link or owner/repo"
             />
-            <KeycapButton type="submit" disabled={loading || !repo.trim()}>
+            <KeycapButton
+              type="submit"
+              disabled={loading || (!requireAuth && !repo.trim())}
+            >
               Import <ArrowRight size={15} />
             </KeycapButton>
           </div>
@@ -254,7 +267,7 @@ export function Architecture({
                   disabled={loading}
                   whileHover={loading ? undefined : { y: -2 }}
                   whileTap={loading ? undefined : { scale: 0.97 }}
-                  onClick={() => action.mutate(sample)}
+                  onClick={() => startImport(sample)}
                 >
                   <Sparkles size={12} />
                   {sample}

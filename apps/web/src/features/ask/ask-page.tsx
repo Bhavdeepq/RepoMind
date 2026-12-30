@@ -285,7 +285,10 @@ export function AskPage() {
   const jobs = useQuery({
     queryKey: ["indexes", scope],
     queryFn: () => read<Job[]>(root),
-    enabled: !user.isPending,
+    enabled:
+      !user.isPending &&
+      !health.isPending &&
+      (!health.data?.googleConfigured || !!personal),
   });
 
   const readyJobs = (jobs.data ?? []).filter((j) => j.state === "ready");
@@ -642,11 +645,21 @@ export function AskPage() {
                 </span>
               </h1>
               <p>
-                Ask anything about how the repository works, where features live,
-                or how modules connect. Press <kbd>Ctrl+K</kbd> anytime to
-                navigate.
+                {!personal && health.data?.googleConfigured
+                  ? "Sign in with Google to import repositories and chat with your own codebase."
+                  : "Ask anything about how the repository works, where features live, or how modules connect."}
               </p>
-              <div className="ask-starters">
+              {!personal && health.data?.googleConfigured ? (
+                <div>
+                  <a
+                    href="/api/v1/auth/google/start?destination=/ask"
+                    className="primary"
+                  >
+                    Sign in with Google
+                  </a>
+                </div>
+              ) : (
+                <div className="ask-starters">
                 {STARTERS.map((s) => (
                   <motion.button
                     key={s}
@@ -665,7 +678,8 @@ export function AskPage() {
                     {s}
                   </motion.button>
                 ))}
-              </div>
+                </div>
+              )}
             </SwissReveal>
           ) : (
             <div className="chat-thread" aria-live="polite">

@@ -95,7 +95,7 @@ export function Explorer({
   const jobs = useQuery({
     queryKey: ["indexes", scope],
     queryFn: () => read<Job[]>(root),
-    refetchInterval: (query) => (query.state.data?.some(busy) ? 1000 : 10000),
+    refetchInterval: (query) => (query.state.data?.some(busy) ? 400 : 10000),
   });
   const action = useMutation({
     mutationFn: (input: Action) => change(input, root, personal?.csrfToken),
@@ -154,7 +154,7 @@ export function Explorer({
         </Link>
         <ChevronRight className="crumb" size={15} />
         <span className="desk">
-          {personal ? personal.login + " · Workspace" : "Public explorer"}
+          {personal ? personal.login + " · Workspace" : "Workspace"}
         </span>
         <div className="tools">
           <button

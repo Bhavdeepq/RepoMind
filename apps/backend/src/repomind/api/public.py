@@ -115,6 +115,8 @@ def submit(
     target: Target,
     idempotency_key: Annotated[UUID, Header()],
 ):
+    if _is_hosted() and request.state.owner is None:
+        raise HTTPException(401, "Sign in with Google to import repositories.")
     _rate_limit(request, "import", 3, 600)
     engine = request.app.state.engine
     job, _ = enqueue(engine, target, idempotency_key, request.state.owner)

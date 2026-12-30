@@ -112,19 +112,12 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
               </KeycapButton>
             </>
           ) : googleConfigured ? (
-            <>
-              {health.data?.localPublicIndex && (
-                <Link className="navlink" href="/explore">
-                  Public explorer
-                </Link>
-              )}
-              <KeycapAnchor
-                variant="surface"
-                href="/api/v1/auth/google/start?destination=/"
-              >
-                Sign in with Google <ArrowUpRight size={15} />
-              </KeycapAnchor>
-            </>
+            <KeycapAnchor
+              variant="surface"
+              href="/api/v1/auth/google/start?destination=/"
+            >
+              Sign in with Google <ArrowUpRight size={15} />
+            </KeycapAnchor>
           ) : githubLink ? (
             <KeycapAnchor variant="surface" href="/api/v1/auth/github/start">
               Sign in <ArrowUpRight size={15} />
@@ -158,7 +151,10 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
               </div>
             </section>
           ) : health.data?.localPublicIndex ? (
-            <Architecture personal={signedIn || undefined} />
+            <Architecture
+              personal={signedIn || undefined}
+              requireAuth={!!googleConfigured && !signedIn}
+            />
           ) : (
             <section className="hero">
               <SwissReveal className="intro">

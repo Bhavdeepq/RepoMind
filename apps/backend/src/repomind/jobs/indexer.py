@@ -7,7 +7,7 @@ from threading import Event
 from sqlalchemy import create_engine, text
 
 from repomind.ingest.github import Target, fetch
-from repomind.ingest.index import build
+from repomind.ingest.index import WAKE, build
 
 
 def run_one(engine, download=None):
@@ -43,7 +43,8 @@ def serve(engine, stop):
     while not stop.is_set():
         try:
             if not run_one(engine):
-                stop.wait(1)
+                WAKE.wait(1)
+                WAKE.clear()
         except Exception as exc:
             logging.error("worker_poll_failure type=%s", type(exc).__name__)
             stop.wait(3)

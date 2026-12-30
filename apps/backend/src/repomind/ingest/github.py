@@ -76,6 +76,7 @@ def fetch(target: Target, checkpoint, transport=None) -> Snapshot:
     token = os.getenv("GITHUB_PUBLIC_TOKEN", "").strip()
     with httpx.Client(
         transport=transport,
+        http2=transport is None,
         trust_env=False,
         follow_redirects=False,
         timeout=20,
