@@ -38,11 +38,15 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
   const health = useQuery({
     queryKey: ["health"],
     queryFn: () => read<Health>("/health/live"),
+    retry: (count) => process.env.NODE_ENV !== "test" && count < 2,
+    retryDelay: 1500,
     refetchInterval: 30000,
   });
   const user = useQuery({
     queryKey: ["me"],
     queryFn: currentUser,
+    retry: (count) => process.env.NODE_ENV !== "test" && count < 2,
+    retryDelay: 1500,
     refetchInterval: 60000,
   });
   const logout = useMutation({
@@ -310,6 +314,12 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
               </div>
             </div>
           </section>
+          <footer className="site-footer">
+            <span>RepoMind · Read-only public GitHub analysis</span>
+            <span>
+              Google Sign-In is used solely to isolate your personal workspace.
+            </span>
+          </footer>
         </main>
       )}
       <dialog ref={dialog} aria-labelledby="dialog-heading">

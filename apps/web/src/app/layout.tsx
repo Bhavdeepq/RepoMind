@@ -16,8 +16,21 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "RepoMind · Codebase intelligence",
-  description: "Connect GitHub and explore the architecture behind RepoMind.",
+  title: "RepoMind · Codebase Intelligence",
+  description:
+    "Map any public GitHub repository in 3D, trace dependencies, and chat with your codebase.",
+  openGraph: {
+    title: "RepoMind · Codebase Intelligence",
+    description:
+      "Map any public GitHub repository in 3D, trace dependencies, and chat with your codebase.",
+    type: "website",
+  },
+  twitter: {
+    card: "summary",
+    title: "RepoMind · Codebase Intelligence",
+    description:
+      "Map any public GitHub repository in 3D, trace dependencies, and chat with your codebase.",
+  },
 };
 
 export default function RootLayout({
