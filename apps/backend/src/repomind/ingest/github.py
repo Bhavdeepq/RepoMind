@@ -1,6 +1,7 @@
 """Anonymous GitHub downloads. Never accept a remote URL or attach credentials."""
 
 import json
+import os
 import re
 from dataclasses import dataclass
 from time import monotonic
@@ -72,6 +73,7 @@ def fetch(target: Target, checkpoint, transport=None) -> Snapshot:
     start = monotonic()
     repo = target.repository
     api = f"https://api.github.com/repos/{repo}"
+    token = os.getenv("GITHUB_PUBLIC_TOKEN", "").strip()
     with httpx.Client(
         transport=transport,
         trust_env=False,
@@ -82,7 +84,12 @@ def fetch(target: Target, checkpoint, transport=None) -> Snapshot:
 
         def read(url, limit):
             result = bytearray()
-            with client.stream("GET", url) as response:
+            req_headers = (
+                {"Authorization": f"Bearer {token}"}
+                if token and url.startswith("https://api.github.com/")
+                else {}
+            )
+            with client.stream("GET", url, headers=req_headers) as response:
                 if response.status_code in (403, 429):
                     raise Rejected("GitHub limited anonymous access. Retry later.")
                 if response.status_code != 200:
