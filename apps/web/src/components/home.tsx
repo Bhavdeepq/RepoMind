@@ -317,7 +317,10 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
           <footer className="site-footer">
             <span>RepoMind · Read-only public GitHub analysis</span>
             <span>
-              Google Sign-In is used solely to isolate your personal workspace.
+              Google Sign-In isolates your workspace ·{" "}
+              <Link href="/privacy" style={{ color: "var(--accent)" }}>
+                Privacy Policy
+              </Link>
             </span>
           </footer>
         </main>
