@@ -62,9 +62,14 @@ def backup(payload, transport=None):
         response.raise_for_status()
         data = response.json()
     if is_gemini_native:
-        cand = data["candidates"][0]
-        parts = cand["content"]["parts"]
+        cands = data.get("candidates") or []
+        if not cands:
+            raise ValueError("Empty Gemini response")
+        cand = cands[0]
+        parts = (cand.get("content") or {}).get("parts") or []
         answer = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+        if not answer.strip():
+            raise ValueError("Empty Gemini text")
         usage = data.get("usageMetadata") or {}
         return {
             "order": list(range(len(docs))),

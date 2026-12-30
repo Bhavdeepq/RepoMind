@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import os
 import time
 from collections import Counter
 from contextlib import contextmanager
@@ -88,6 +89,25 @@ def enqueue(engine, target: Target, request_id: UUID, owner=None):
             raise HTTPException(409, "An import for this repository is already running.")
         if db.scalar(text(f"SELECT count(*) FROM public_runs WHERE {ACTIVE} AND {OWNER_SCOPE}")) >= 2:
             raise HTTPException(429, "Two imports are already running.")
+        if (
+            owner is not None
+            and os.getenv("PUBLIC_HOSTED", "").lower() in ("1", "true", "yes")
+            and not db.scalar(
+                text(
+                    f"SELECT 1 FROM public_runs WHERE repository=:name AND state='ready' AND {OWNER_SCOPE}"
+                ),
+                {"name": target.repository},
+            )
+            and db.scalar(
+                text(
+                    f"SELECT count(DISTINCT repository) FROM public_runs WHERE state='ready' AND {OWNER_SCOPE}"
+                )
+            )
+            >= 8
+        ):
+            raise HTTPException(
+                400, "Workspace limit reached (8 repositories). Delete an old repository first."
+            )
         job = db.scalar(
             text("""INSERT INTO public_runs(request_id,repository,requested_sha,pipeline,owner_id)
             VALUES (:key,:name,:sha,:pipeline,:owner) RETURNING id"""),

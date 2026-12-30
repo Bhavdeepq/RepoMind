@@ -23,6 +23,7 @@ export function CommandPalette() {
   const [query, setQuery] = useState("");
   const [jobId, setJobId] = useState("");
   const [files, setFiles] = useState<FileItem[]>([]);
+  const [workspacePath, setWorkspacePath] = useState("/explore");
   const { dark, toggle } = useTheme();
 
   useEffect(() => {
@@ -51,17 +52,23 @@ export function CommandPalette() {
   }, []);
 
   useEffect(() => {
-    if (!open || files.length > 0) return;
+    if (!open) return;
     let active = true;
     (async () => {
       try {
-        const res = await fetch("/api/v1/public/indexes");
+        const me = await fetch("/api/v1/me");
+        const scopeRoot = me.ok ? "/api/v1/workspace/indexes" : "/api/v1/public/indexes";
+        if (active) setWorkspacePath(me.ok ? "/workspace" : "/explore");
+        const res = await fetch(scopeRoot);
         if (!res.ok) return;
         const jobs = (await res.json()) as { id: string; state: string }[];
         const ready = jobs.find((j) => j.state === "ready");
-        if (!ready || !active) return;
+        if (!ready || !active) {
+          if (active) setFiles([]);
+          return;
+        }
         setJobId(ready.id);
-        const fres = await fetch(`/api/v1/public/indexes/${ready.id}/files`);
+        const fres = await fetch(`${scopeRoot}/${ready.id}/files`);
         if (!fres.ok || !active) return;
         const list = (await fres.json()) as FileItem[];
         if (active) setFiles(list);
@@ -72,7 +79,7 @@ export function CommandPalette() {
     return () => {
       active = false;
     };
-  }, [open, files.length]);
+  }, [open]);
 
   const q = query.trim().toLowerCase();
 
@@ -95,11 +102,11 @@ export function CommandPalette() {
     {
       id: "explore",
       label: "Browse Files & Code Explorer",
-      hint: "/explore",
+      hint: workspacePath,
       icon: FolderCode,
       action: () =>
         window.location.assign(
-          jobId ? `/explore?project=${jobId}` : "/explore",
+          jobId ? `${workspacePath}?project=${jobId}` : workspacePath,
         ),
     },
     {
@@ -127,7 +134,7 @@ export function CommandPalette() {
           icon: FileCode2,
           action: () =>
             window.location.assign(
-              `/explore?project=${encodeURIComponent(jobId)}&file=${encodeURIComponent(f.id)}`,
+              `${workspacePath}?project=${encodeURIComponent(jobId)}&file=${encodeURIComponent(f.id)}`,
             ),
         }))
     : [];

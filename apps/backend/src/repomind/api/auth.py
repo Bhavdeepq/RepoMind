@@ -28,7 +28,7 @@ def _issue_oauth_state(request: Request, destination: str) -> tuple[str, str, st
     config = request.app.state.config
     state, binding, verifier = (secrets.token_urlsafe(32) for _ in range(3))
     fwd = request.headers.get("x-forwarded-for", "")
-    ip = (fwd.split(",")[0].strip() if fwd else None) or (
+    ip = (fwd.split(",")[-1].strip() if fwd else None) or (
         request.client.host if request.client else "unknown"
     )
     with request.app.state.engine.begin() as db:

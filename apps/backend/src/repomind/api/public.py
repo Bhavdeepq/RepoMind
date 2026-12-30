@@ -31,16 +31,29 @@ def _is_hosted() -> bool:
     return os.getenv("PUBLIC_HOSTED", "").lower() in ("1", "true", "yes")
 
 
-def _rate_limit(request: Request, bucket: str, limit: int, window_s: int) -> None:
-    if not _is_hosted() or request.state.owner is not None:
-        return
+def _client_key(request: Request) -> str:
+    if request.state.owner is not None:
+        return f"user:{request.state.owner}"
     fwd = request.headers.get("x-forwarded-for", "")
-    ip = (fwd.split(",")[0].strip() if fwd else None) or (
+    ip = (fwd.split(",")[-1].strip() if fwd else None) or (
         request.client.host if request.client else "unknown"
     )
+    return f"ip:{ip}"
+
+
+def _rate_limit(request: Request, bucket: str, limit: int, window_s: int) -> None:
+    if not _is_hosted():
+        return
+    identity_key = _client_key(request)
     now = monotonic()
-    key = (bucket, ip)
+    key = (bucket, identity_key)
     with _RATE_LOCK:
+        if len(_RATE_BUCKETS) > 2048:
+            stale = [
+                k for k, vals in _RATE_BUCKETS.items() if not vals or now - vals[-1] >= 3600
+            ]
+            for k in stale:
+                del _RATE_BUCKETS[k]
         hits = [t for t in _RATE_BUCKETS[key] if now - t < window_s]
         if len(hits) >= limit:
             _RATE_BUCKETS[key] = hits
