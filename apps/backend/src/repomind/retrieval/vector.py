@@ -9,8 +9,9 @@ from sqlalchemy import text
 
 REV = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 MODEL = "minilm-64-v1:" + REV
+_PARENTS = Path(__file__).resolve().parents
 ROOT = (
-    Path(__file__).resolve().parents[5]
+    _PARENTS[min(5, len(_PARENTS) - 1)]
     / ".local"
     / "hf"
     / "hub"

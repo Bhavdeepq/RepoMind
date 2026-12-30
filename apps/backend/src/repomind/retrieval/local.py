@@ -7,7 +7,8 @@ import subprocess
 from pathlib import Path
 from threading import Lock, Timer
 
-ROOT = Path(__file__).resolve().parents[5]
+_PARENTS = Path(__file__).resolve().parents
+ROOT = _PARENTS[min(5, len(_PARENTS) - 1)]
 FOLDER = ROOT / "services" / "inference"
 PYTHON = FOLDER / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 lock = Lock()
