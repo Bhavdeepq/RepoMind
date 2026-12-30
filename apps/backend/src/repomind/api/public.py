@@ -2,6 +2,8 @@
 
 import json
 import os
+from collections import defaultdict
+from threading import Lock
 from time import monotonic
 from typing import Annotated
 from uuid import UUID
@@ -20,6 +22,36 @@ from repomind.retrieval.vector import MODEL
 from repomind.retrieval.workflow import plan, review
 from repomind.security.sessions import identity, require_csrf
 from repomind.storage.db import workspace
+
+_RATE_LOCK = Lock()
+_RATE_BUCKETS: dict[tuple[str, str], list[float]] = defaultdict(list)
+
+
+def _is_hosted() -> bool:
+    return os.getenv("PUBLIC_HOSTED", "").lower() in ("1", "true", "yes")
+
+
+def _rate_limit(request: Request, bucket: str, limit: int, window_s: int) -> None:
+    if not _is_hosted() or request.state.owner is not None:
+        return
+    fwd = request.headers.get("x-forwarded-for", "")
+    ip = (fwd.split(",")[0].strip() if fwd else None) or (
+        request.client.host if request.client else "unknown"
+    )
+    now = monotonic()
+    key = (bucket, ip)
+    with _RATE_LOCK:
+        hits = [t for t in _RATE_BUCKETS[key] if now - t < window_s]
+        if len(hits) >= limit:
+            _RATE_BUCKETS[key] = hits
+            raise HTTPException(429, "Rate limit exceeded. Please wait a moment.")
+        hits.append(now)
+        _RATE_BUCKETS[key] = hits
+
+
+def _require_mutable(request: Request) -> None:
+    if _is_hosted() and request.state.owner is None:
+        raise HTTPException(403, "Public deletion is disabled in hosted mode.")
 
 
 def desktop(request: Request):
@@ -82,6 +114,7 @@ def submit(
     target: Target,
     idempotency_key: Annotated[UUID, Header()],
 ):
+    _rate_limit(request, "import", 3, 600)
     engine = request.app.state.engine
     job, _ = enqueue(engine, target, idempotency_key, request.state.owner)
     return {"id": job}
@@ -99,6 +132,7 @@ def cancel(request: Request, job: UUID):
 
 @router.delete("/indexes/{job}")
 def remove(request: Request, job: UUID):
+    _require_mutable(request)
     with local_db(request.app.state.engine, request.state.owner) as db:
         db.execute(text("SELECT pg_advisory_xact_lock(72508912)"))
         row = db.execute(
@@ -169,6 +203,7 @@ def metrics(request: Request, job: UUID):
 
 @router.post("/indexes/{job}/search")
 def retrieve(request: Request, job: UUID, query: Search):
+    _rate_limit(request, "search", 30, 60)
     with local_db(request.app.state.engine, request.state.owner) as db:
         start = monotonic()
         result = search(db, job, query)
@@ -196,6 +231,7 @@ def history_list(request: Request, job: UUID):
 
 @router.delete("/indexes/{job}/history")
 def history_clear(request: Request, job: UUID):
+    _require_mutable(request)
     with local_db(request.app.state.engine, request.state.owner) as db:
         if not db.scalar(
             text("SELECT 1 FROM public_runs WHERE id=:id AND state='ready'"), {"id": job}
@@ -207,6 +243,8 @@ def history_clear(request: Request, job: UUID):
 
 @router.post("/indexes/{job}/ask")
 def ask(request: Request, job: UUID, query: Question):
+    _rate_limit(request, "ask-min", 10, 60)
+    _rate_limit(request, "ask-hr", 60, 3600)
     start = monotonic()
     engine, owner = request.app.state.engine, request.state.owner
     query.mode = plan(query.query, query.mode)
