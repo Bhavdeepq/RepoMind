@@ -28,6 +28,7 @@ PIPELINE = "ast-3:" + ",".join(
     )
 )
 ACTIVE = "state in ('queued','fetching','parsing')"
+OWNER_SCOPE = "owner_id IS NOT DISTINCT FROM NULLIF(current_setting('app.user_id', true), '')::uuid"
 
 
 @contextmanager
@@ -35,6 +36,7 @@ def local_db(engine, owner=None):
     with engine.begin() as db:
         if owner is None:
             db.execute(text("SET LOCAL app.public_local='on'"))
+            db.execute(text("SET LOCAL app.user_id=''"))
         else:
             scope(db, owner)
         yield db
@@ -43,18 +45,18 @@ def local_db(engine, owner=None):
 def prune(db, repository):
     # At most two snapshots for each of the three most recently used commits.
     db.execute(
-        text("""
+        text(f"""
         WITH ranked AS (
           SELECT id, row_number() OVER (PARTITION BY sha ORDER BY created_at DESC) AS copy,
             max(created_at) OVER (PARTITION BY sha) AS latest
-          FROM public_runs WHERE repository=:repo AND state='ready'
+          FROM public_runs WHERE repository=:repo AND state='ready' AND {OWNER_SCOPE}
         ), versions AS (
           SELECT id,copy,dense_rank() OVER (ORDER BY latest DESC) AS rev FROM ranked
         )
-        DELETE FROM public_runs WHERE id IN (
+        DELETE FROM public_runs WHERE {OWNER_SCOPE} AND id IN (
           SELECT id FROM versions WHERE rev>3 OR copy>2
           UNION ALL
-          (SELECT id FROM public_runs WHERE repository=:repo
+          (SELECT id FROM public_runs WHERE repository=:repo AND {OWNER_SCOPE}
            AND state IN ('failed','cancelled') ORDER BY created_at DESC OFFSET 10)
         )"""),
         {"repo": repository},
@@ -66,7 +68,10 @@ def enqueue(engine, target: Target, request_id: UUID, owner=None):
         db.execute(text("SELECT pg_advisory_xact_lock(72508912)"))
         prune(db, target.repository)
         old = (
-            db.execute(text("SELECT * FROM public_runs WHERE request_id=:key"), {"key": request_id})
+            db.execute(
+                text(f"SELECT * FROM public_runs WHERE request_id=:key AND {OWNER_SCOPE}"),
+                {"key": request_id},
+            )
             .mappings()
             .first()
         )
@@ -75,11 +80,11 @@ def enqueue(engine, target: Target, request_id: UUID, owner=None):
                 raise HTTPException(409, "Idempotency key reused for another request.")
             return old["id"], False
         if db.scalar(
-            text(f"SELECT 1 FROM public_runs WHERE repository=:name AND {ACTIVE}"),
+            text(f"SELECT 1 FROM public_runs WHERE repository=:name AND {ACTIVE} AND {OWNER_SCOPE}"),
             {"name": target.repository},
         ):
             raise HTTPException(409, "An import for this repository is already running.")
-        if db.scalar(text(f"SELECT count(*) FROM public_runs WHERE {ACTIVE}")) >= 2:
+        if db.scalar(text(f"SELECT count(*) FROM public_runs WHERE {ACTIVE} AND {OWNER_SCOPE}")) >= 2:
             raise HTTPException(429, "Two imports are already running.")
         job = db.scalar(
             text("""INSERT INTO public_runs(request_id,repository,requested_sha,pipeline,owner_id)

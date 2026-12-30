@@ -14,7 +14,7 @@ from psycopg.types.json import Jsonb
 from sqlalchemy import text
 
 from repomind.ingest.github import Target
-from repomind.ingest.index import ACTIVE, enqueue, local_db
+from repomind.ingest.index import ACTIVE, OWNER_SCOPE, enqueue, local_db
 from repomind.retrieval.assistant import Question, prepare, stream
 from repomind.retrieval.imports import Imports, config
 from repomind.retrieval.lexical import Search, search
@@ -100,8 +100,9 @@ def history(request: Request):
     with local_db(request.app.state.engine, request.state.owner) as db:
         return (
             db.execute(
-                text("""SELECT id,repository,requested_sha,sha,state,processed,total,
-            reused,summary,error,created_at FROM public_runs ORDER BY created_at DESC LIMIT 100""")
+                text(f"""SELECT id,repository,requested_sha,sha,state,processed,total,
+            reused,summary,error,created_at FROM public_runs
+            WHERE {OWNER_SCOPE} ORDER BY created_at DESC LIMIT 100""")
             )
             .mappings()
             .all()
@@ -124,7 +125,10 @@ def submit(
 def cancel(request: Request, job: UUID):
     with local_db(request.app.state.engine, request.state.owner) as db:
         if not db.execute(
-            text(f"UPDATE public_runs SET state='cancelled' WHERE id=:id AND {ACTIVE}"), {"id": job}
+            text(
+                f"UPDATE public_runs SET state='cancelled' WHERE id=:id AND {ACTIVE} AND {OWNER_SCOPE}"
+            ),
+            {"id": job},
         ).rowcount:
             raise HTTPException(409, "Index is no longer running.")
         return {"id": job, "state": "cancelled"}
@@ -136,19 +140,22 @@ def remove(request: Request, job: UUID):
     with local_db(request.app.state.engine, request.state.owner) as db:
         db.execute(text("SELECT pg_advisory_xact_lock(72508912)"))
         row = db.execute(
-            text("SELECT repository,sha,state FROM public_runs WHERE id=:id"), {"id": job}
+            text(f"SELECT repository,sha,state FROM public_runs WHERE id=:id AND {OWNER_SCOPE}"),
+            {"id": job},
         ).first()
         if not row:
             raise HTTPException(404, "Index unavailable.")
         if db.scalar(
-            text(f"SELECT 1 FROM public_runs WHERE repository=:repo AND {ACTIVE}"),
+            text(
+                f"SELECT 1 FROM public_runs WHERE repository=:repo AND {ACTIVE} AND {OWNER_SCOPE}"
+            ),
             {"repo": row.repository},
         ):
             raise HTTPException(409, "Cancel or finish the running import first.")
         # The selector groups all copies of a commit, so remove them together.
         db.execute(
-            text("""DELETE FROM public_runs WHERE id=:id OR
-          (:ready AND repository=:repo AND sha=:sha AND state='ready')"""),
+            text(f"""DELETE FROM public_runs WHERE {OWNER_SCOPE} AND (id=:id OR
+          (:ready AND repository=:repo AND sha=:sha AND state='ready'))"""),
             {"id": job, "ready": row.state == "ready", "repo": row.repository, "sha": row.sha},
         )
     return {"id": job, "state": "deleted"}
@@ -157,8 +164,9 @@ def remove(request: Request, job: UUID):
 def record(engine, owner, job, task, result, start):
     with local_db(engine, owner) as db:
         db.execute(
-            text("""INSERT INTO index_usage(run_id,task,route,elapsed_ms,input_tokens,output_tokens)
-           SELECT id,:task,:route,:ms,:input,:output FROM public_runs WHERE id=:id AND state='ready'"""),
+            text(f"""INSERT INTO index_usage(run_id,task,route,elapsed_ms,input_tokens,output_tokens)
+           SELECT id,:task,:route,:ms,:input,:output FROM public_runs
+           WHERE id=:id AND state='ready' AND {OWNER_SCOPE}"""),
             {
                 "id": job,
                 "task": task,
@@ -174,7 +182,8 @@ def record(engine, owner, job, task, result, start):
 def metrics(request: Request, job: UUID):
     with local_db(request.app.state.engine, request.state.owner) as db:
         if not db.scalar(
-            text("SELECT 1 FROM public_runs WHERE id=:id AND state='ready'"), {"id": job}
+            text(f"SELECT 1 FROM public_runs WHERE id=:id AND state='ready' AND {OWNER_SCOPE}"),
+            {"id": job},
         ):
             raise HTTPException(404, "Index unavailable.")
         counts = (
@@ -215,7 +224,8 @@ def retrieve(request: Request, job: UUID, query: Search):
 def history_list(request: Request, job: UUID):
     with local_db(request.app.state.engine, request.state.owner) as db:
         if not db.scalar(
-            text("SELECT 1 FROM public_runs WHERE id=:id AND state='ready'"), {"id": job}
+            text(f"SELECT 1 FROM public_runs WHERE id=:id AND state='ready' AND {OWNER_SCOPE}"),
+            {"id": job},
         ):
             raise HTTPException(404, "Index unavailable.")
         return (
@@ -234,7 +244,8 @@ def history_clear(request: Request, job: UUID):
     _require_mutable(request)
     with local_db(request.app.state.engine, request.state.owner) as db:
         if not db.scalar(
-            text("SELECT 1 FROM public_runs WHERE id=:id AND state='ready'"), {"id": job}
+            text(f"SELECT 1 FROM public_runs WHERE id=:id AND state='ready' AND {OWNER_SCOPE}"),
+            {"id": job},
         ):
             raise HTTPException(404, "Index unavailable.")
         db.execute(text("DELETE FROM chat_history WHERE run_id=:id"), {"id": job})
@@ -261,8 +272,9 @@ def ask(request: Request, job: UUID, query: Question):
         if query.save and result["route"] != "withheld":
             with local_db(engine, owner) as db:
                 db.execute(
-                    text("""INSERT INTO chat_history(run_id,question,task,response)
-                  SELECT id,:question,:task,:response FROM public_runs WHERE id=:id AND state='ready'"""),
+                    text(f"""INSERT INTO chat_history(run_id,question,task,response)
+                  SELECT id,:question,:task,:response FROM public_runs
+                  WHERE id=:id AND state='ready' AND {OWNER_SCOPE}"""),
                     {
                         "id": job,
                         "question": query.query,
@@ -278,7 +290,8 @@ def ask(request: Request, job: UUID, query: Question):
 def import_graph(request: Request, job: UUID):
     with local_db(request.app.state.engine, request.state.owner) as db:
         if not db.scalar(
-            text("SELECT 1 FROM public_runs WHERE id=:id AND state='ready'"), {"id": job}
+            text(f"SELECT 1 FROM public_runs WHERE id=:id AND state='ready' AND {OWNER_SCOPE}"),
+            {"id": job},
         ):
             raise HTTPException(404, "Index unavailable.")
         rows = db.execute(
@@ -314,10 +327,10 @@ def files(request: Request, job: UUID):
     with local_db(request.app.state.engine, request.state.owner) as db:
         results = (
             db.execute(
-                text("""SELECT s.id,s.path,s.language,s.analysis->>'status' AS status,
+                text(f"""SELECT s.id,s.path,s.language,s.analysis->>'status' AS status,
             jsonb_array_length(s.analysis->'symbols') AS symbols
             FROM public_sources s JOIN public_runs r ON r.id=s.run_id
-            WHERE r.id=:id AND r.state='ready' ORDER BY s.path"""),
+            WHERE r.id=:id AND r.state='ready' AND {OWNER_SCOPE.replace("owner_id", "r.owner_id")} ORDER BY s.path"""),
                 {"id": job},
             )
             .mappings()
@@ -333,9 +346,9 @@ def source(request: Request, job: UUID, file_id: UUID):
     with local_db(request.app.state.engine, request.state.owner) as db:
         result = (
             db.execute(
-                text("""SELECT s.id,s.path,s.language,s.digest,s.source,s.analysis,r.sha
+                text(f"""SELECT s.id,s.path,s.language,s.digest,s.source,s.analysis,r.sha
             FROM public_sources s JOIN public_runs r ON r.id=s.run_id
-            WHERE s.id=:file AND r.id=:id AND r.state='ready'"""),
+            WHERE s.id=:file AND r.id=:id AND r.state='ready' AND {OWNER_SCOPE.replace("owner_id", "r.owner_id")}"""),
                 {"id": job, "file": file_id},
             )
             .mappings()

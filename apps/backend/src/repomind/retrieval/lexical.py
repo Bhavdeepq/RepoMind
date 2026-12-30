@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from repomind.ingest.index import OWNER_SCOPE
 from repomind.retrieval.vector import fuse, nearest
 
 
@@ -83,7 +84,9 @@ def outside_revision(query):
 
 def search(db, job, request):
     run = db.execute(
-        text("SELECT repository,sha FROM public_runs WHERE id=:job AND state='ready' FOR SHARE"),
+        text(
+            f"SELECT repository,sha FROM public_runs WHERE id=:job AND state='ready' AND {OWNER_SCOPE} FOR SHARE"
+        ),
         {"job": job},
     ).first()
     if not run:

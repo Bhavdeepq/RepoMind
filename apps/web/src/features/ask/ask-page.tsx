@@ -285,6 +285,7 @@ export function AskPage() {
   const jobs = useQuery({
     queryKey: ["indexes", scope],
     queryFn: () => read<Job[]>(root),
+    enabled: !user.isPending,
   });
 
   const readyJobs = (jobs.data ?? []).filter((j) => j.state === "ready");

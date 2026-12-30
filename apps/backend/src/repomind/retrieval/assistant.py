@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from repomind.ingest.index import local_db
+from repomind.ingest.index import OWNER_SCOPE, local_db
 from repomind.retrieval.agents import coordinate
 from repomind.retrieval.imports import Imports, config
 from repomind.retrieval.lexical import Search, outside_revision, search
@@ -97,8 +97,8 @@ def graph(db, job, seed, repo):
 
 def compare(db, job, base):
     rows = db.execute(
-        text("""SELECT id,github_id,sha FROM public_runs
-          WHERE id IN (:job,:base) AND state='ready' FOR SHARE"""),
+        text(f"""SELECT id,github_id,sha FROM public_runs
+          WHERE id IN (:job,:base) AND state='ready' AND {OWNER_SCOPE} FOR SHARE"""),
         {"job": job, "base": base},
     ).all()
     if len(rows) != 2 or not rows[0].github_id or rows[0].github_id != rows[1].github_id:
@@ -173,7 +173,10 @@ def prepare(engine, owner, job, q):
                 "draft": f"{symbol} is declared in {first['path']} at line {first['start']}.",
                 "route": "symbol lookup",
             }, None
-        repo = db.scalar(text("SELECT repository FROM public_runs WHERE id=:job"), {"job": job})
+        repo = db.scalar(
+            text(f"SELECT repository FROM public_runs WHERE id=:job AND {OWNER_SCOPE}"),
+            {"job": job},
+        )
         edges = graph(db, job, first, repo)
         calls = evidence(db, job, first, repo, resolve) if symbol else []
         if q.mode == "calls":

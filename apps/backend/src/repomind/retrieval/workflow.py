@@ -5,7 +5,7 @@ import re
 
 from sqlalchemy import text
 
-from repomind.ingest.index import local_db
+from repomind.ingest.index import OWNER_SCOPE, local_db
 from repomind.retrieval.claims import assess
 
 ROUTES = (
@@ -33,7 +33,8 @@ def review(engine, owner, job, task, result):
     refs = result.get("results", []) + result.get("edges", [])
     with local_db(engine, owner) as db:
         sha = db.scalar(
-            text("SELECT sha FROM public_runs WHERE id=:id AND state='ready'"), {"id": job}
+            text(f"SELECT sha FROM public_runs WHERE id=:id AND state='ready' AND {OWNER_SCOPE}"),
+            {"id": job},
         )
         if not sha:
             return False

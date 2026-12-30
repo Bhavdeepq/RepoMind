@@ -10,7 +10,7 @@ type ThemeState = {
 };
 
 export const useThemeStore = create<ThemeState>((set) => ({
-  dark: false,
+  dark: true,
   setDark: (dark) => {
     try {
       localStorage.setItem("repomind-theme", dark ? "dark" : "light");

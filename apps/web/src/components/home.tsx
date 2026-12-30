@@ -76,7 +76,6 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
               <Layers size={18} strokeWidth={2.4} />
             </SwissLogoMark>
             RepoMind
-            <span className="logo-tag">v1 / Local</span>
           </Link>
           <a className="navlink" href="#guide">
             How it works
@@ -150,7 +149,7 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
         <Access user={signedIn} local={health.data?.localPublicIndex} />
       ) : (
         <main className="wrap">
-          {health.isPending && !dashboard ? (
+          {(health.isPending || user.isPending) && !dashboard ? (
             <section className="atlas empty" aria-label="Loading">
               <div className="project-copy" style={{ textAlign: "center" }}>
                 <span className="atlas-owner" style={{ justifyContent: "center" }}>

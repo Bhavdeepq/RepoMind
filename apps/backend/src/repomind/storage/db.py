@@ -13,6 +13,7 @@ def workspace(db: Connection):
             text("""
         SELECT w.id, w.name, m.role FROM workspaces w
         JOIN memberships m ON m.workspace_id=w.id
+        WHERE w.owner_id = NULLIF(current_setting('app.user_id', true), '')::uuid
     """)
         )
         .mappings()
