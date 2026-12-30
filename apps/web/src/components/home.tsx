@@ -128,7 +128,15 @@ export function Home({ dashboard = false }: { dashboard?: boolean }) {
         <Access user={signedIn} local={health.data?.localPublicIndex} />
       ) : (
         <main className="wrap">
-          {health.data?.localPublicIndex ? (
+          {health.isPending && !dashboard ? (
+            <section className="atlas empty" aria-label="Loading">
+              <div className="project-copy" style={{ textAlign: "center" }}>
+                <span className="atlas-owner" style={{ justifyContent: "center" }}>
+                  Connecting to RepoMind…
+                </span>
+              </div>
+            </section>
+          ) : health.data?.localPublicIndex ? (
             <Architecture />
           ) : (
             <section className="hero">
