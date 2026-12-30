@@ -161,11 +161,13 @@ export function Architecture({
           </p>
         ) : (
           <p>
-            {jobs.isPending
-              ? "Finding projects…"
-              : job
-                ? "Drawing your map…"
-                : "Paste a project link to see how the files fit together."}
+            {requireAuth
+              ? "Sign in with Google to map any public GitHub repository."
+              : jobs.isPending
+                ? "Finding projects…"
+                : job
+                  ? "Drawing your map…"
+                  : "Paste a project link to see how the files fit together."}
           </p>
         )}
         {job && (

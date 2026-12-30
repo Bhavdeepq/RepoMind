@@ -545,9 +545,11 @@ export function AskPage() {
             </div>
           ) : (
             <span className="chat-repo-pill">
-              {jobs.isPending
-                ? "Loading indexed repositories…"
-                : "No indexed repository found"}
+              {!personal && health.data?.googleConfigured
+                ? "Sign in with Google to chat with your repositories"
+                : jobs.isPending
+                  ? "Loading indexed repositories…"
+                  : "No indexed repository found"}
             </span>
           )}
 
